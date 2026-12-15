@@ -1,0 +1,23 @@
+{
+  "name": "israel-geography",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Old Testament Geography, Part 2: the land of Israel. A static lesson and quiz for Old Testament Literature.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "verify": "node scripts/verify-content.mjs",
+    "terrain": "python3 scripts/build_terrain.py"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.3"
+  }
+}
