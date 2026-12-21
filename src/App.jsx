@@ -248,8 +248,20 @@ export default function App() {
                 elevations={view === "land" && showElevations}
                 distances={view === "land" && showDistances}
                 showMeasures={view === "land"}
-                onToggleElevations={() => setShowElevations((on) => !on)}
-                onToggleDistances={() => setShowDistances((on) => !on)}
+                onToggleElevations={() => {
+                  setShowElevations((on) => {
+                    const next = !on;
+                    if (next) setShowDistances(false);
+                    return next;
+                  });
+                }}
+                onToggleDistances={() => {
+                  setShowDistances((on) => {
+                    const next = !on;
+                    if (next) setShowElevations(false);
+                    return next;
+                  });
+                }}
                 onTap={answerFind}
                 onPin={(id) => setSelectedId(id)}
                 focus={model.focus}

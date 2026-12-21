@@ -60,9 +60,10 @@ function ringPath(ring, close) {
 
 const MAJOR = new Set(["dan", "capernaum", "megiddo", "jerusalem", "jericho", "hebron", "beersheba", "gaza", "nazareth", "bethlehem"]);
 
-function wantsLabel(pin, z) {
+function wantsLabel(pin, z, distancesOn = false) {
   if (pin.state === "selected" || pin.state === "target") return true;
   if (pin.label) return true;
+  if (distancesOn && pin.item.id === "jericho") return true;
   if (z >= 2.45) return true;
   if (z >= 1.55 && (pin.item.rank === 1 || pin.item.quiz)) return true;
   if (z < 1.2 && MAJOR.has(pin.item.id) && pin.item.rank === 1) return false;
@@ -311,14 +312,14 @@ function aimLeader(item) {
   item.y2 = item.y;
 }
 
-function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
+function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false, distancesOn = false) {
   const gap = view.vw < 520 ? 16 : 18;
   const top = 12;
   const bottomFor = (item) => zoomFloor(view, item.halfH || 9, item.side);
   const chosen = pinScreen.filter(({ pin, pos }) => {
     if (!pin.item.anchor) return false;
     if (pos.x < -8 || pos.y < -8 || pos.x > view.vw + 8 || pos.y > view.vh + 8) return false;
-    return wantsLabel(pin, view.z);
+    return wantsLabel(pin, view.z, distancesOn);
   });
   const sides = { west: [], east: [] };
   for (const { pin, pos } of chosen) {
@@ -332,7 +333,7 @@ function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
       pinY: pos.y,
       halfH: labelHalfHeight(view, Boolean(elev)),
       width: Math.max(labelWidth(name), elev ? labelWidth(elev) : 0),
-      active: pin.state === "selected" || pin.state === "target",
+      active: pin.state === "selected" || pin.state === "target" || (distancesOn && pin.item.id === "jericho"),
       side: sideFor(pin),
     });
   }
@@ -772,7 +773,7 @@ export default function MapView({
     ? pins.map((pin) => ({ pin, pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]) }))
     : [];
 
-  const callouts = view ? layoutCallouts(pinScreen, view, toScreen, false) : [];
+  const callouts = view ? layoutCallouts(pinScreen, view, toScreen, false, distancesOn) : [];
   const shapeLabels = view ? layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) : [];
   const distanceLayer = view && distancesOn ? layoutDistances(view, toScreen, coastLonAt) : null;
   const elevBoxes = view && elevationsOn ? layoutElevationBoxes(view, toScreen, distanceLayer?.labels || [], distancesOn) : [];
@@ -924,7 +925,7 @@ export default function MapView({
             );
           })}
           {distanceLayer?.labels.map((box) => (
-            <g key={box.id}>
+            <g key={box.id} transform={box.angle ? `rotate(${box.angle} ${box.x} ${box.y})` : undefined}>
               <rect x={box.x - box.w / 2} y={box.y - box.h / 2} width={box.w} height={box.h} rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
               <text
                 x={box.x}
@@ -940,10 +941,28 @@ export default function MapView({
               </text>
             </g>
           ))}
-          {distancesOn && (
-            <g>
-              <rect x="8" y="8" width={view.vw < 520 ? 108 : 124} height="22" rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
-              <text x="14" y="23" fill="#0b0d10" fontFamily="Avenir Next, Segoe UI, sans-serif" fontSize={view.vw < 520 ? 10 : 11} fontWeight="700" textRendering="geometricPrecision">~ = approximate</text>
+          {distanceLayer?.lakes?.length > 0 && (
+            <g className="lake-measures">
+              {distanceLayer.lakes.map((arrow) => (
+                <DoubleArrow key={arrow.id} x1={arrow.x1} y1={arrow.y1} x2={arrow.x2} y2={arrow.y2} />
+              ))}
+              {distanceLayer.lakeLabels.map((box) => (
+                <g key={box.id} transform={box.angle ? `rotate(${box.angle} ${box.x} ${box.y})` : undefined}>
+                  <rect x={box.x - box.w / 2} y={box.y - box.h / 2} width={box.w} height={box.h} rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
+                  <text
+                    x={box.x}
+                    y={box.y + box.font * 0.35}
+                    textAnchor="middle"
+                    fill="#0b0d10"
+                    fontFamily="Avenir Next, Segoe UI, sans-serif"
+                    fontSize={box.font}
+                    fontWeight="700"
+                    textRendering="geometricPrecision"
+                  >
+                    {box.lines[0]}
+                  </text>
+                </g>
+              ))}
             </g>
           )}
         </svg>

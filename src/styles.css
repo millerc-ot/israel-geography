@@ -141,6 +141,7 @@ img { max-width: 100%; }
   opacity: 0.28;
 }
 .map-svg .fade-in { animation: fade 0.45s ease; }
+.lake-measures { animation: fade 0.35s ease; }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -496,5 +497,5 @@ h3 { font-size: 1.05rem; margin: 1.1rem 0 0.35rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise, .map-svg .fade-in, .pilgrim.gain, .mastery-fill { animation: none; transition: none; }
+  .rise, .map-svg .fade-in, .lake-measures, .pilgrim.gain, .mastery-fill { animation: none; transition: none; }
 }

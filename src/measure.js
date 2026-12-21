@@ -18,8 +18,47 @@ function westLon(ring, lat) {
   return ring.reduce((lowest, point) => (point[0] < lowest ? point[0] : lowest), ring[0][0]);
 }
 
+function eastLon(ring) {
+  return ring.reduce((best, point) => (point[0] > best ? point[0] : best), ring[0][0]);
+}
+
 function southTip(ring) {
   return ring.reduce((best, point) => (point[1] < best[1] ? point : best), ring[0]);
+}
+
+function northTip(ring) {
+  return ring.reduce((best, point) => (point[1] > best[1] ? point : best), ring[0]);
+}
+
+function ringBounds(ring) {
+  return ring.reduce((box, [lon, lat]) => ({
+    minLon: Math.min(box.minLon, lon),
+    maxLon: Math.max(box.maxLon, lon),
+    minLat: Math.min(box.minLat, lat),
+    maxLat: Math.max(box.maxLat, lat),
+  }), { minLon: Infinity, maxLon: -Infinity, minLat: Infinity, maxLat: -Infinity });
+}
+
+function widestSpan(ring) {
+  const { minLat, maxLat } = ringBounds(ring);
+  let best = null;
+  for (let i = 0; i <= 28; i++) {
+    const lat = minLat + ((maxLat - minLat) * i) / 28;
+    let west = Infinity;
+    let east = -Infinity;
+    for (let j = 0; j < ring.length; j++) {
+      const a = ring[j];
+      const b = ring[(j + 1) % ring.length];
+      if ((a[1] <= lat && b[1] >= lat) || (b[1] <= lat && a[1] >= lat)) {
+        const t = (lat - a[1]) / ((b[1] - a[1]) || 1);
+        const lon = a[0] + (b[0] - a[0]) * t;
+        west = Math.min(west, lon);
+        east = Math.max(east, lon);
+      }
+    }
+    if (east > west && (!best || east - west > best.east - best.west)) best = { lat, west, east };
+  }
+  return best;
 }
 
 export function formatFeet(feet) {
@@ -38,10 +77,12 @@ function hits(a, b, pad = 5) {
 }
 
 function clampBox(box, view) {
-  const top = 36;
+  const top = 28;
   const bottom = view.vh - 62;
-  box.x = Math.min(view.vw - box.w / 2 - 6, Math.max(box.w / 2 + 6, box.x));
-  box.y = Math.min(bottom - box.h / 2, Math.max(top + box.h / 2, box.y));
+  const halfW = box.angle ? Math.max(box.w, box.h) / 2 : box.w / 2;
+  const halfH = box.angle ? Math.max(box.w, box.h) / 2 : box.h / 2;
+  box.x = Math.min(view.vw - halfW - 6, Math.max(halfW + 6, box.x));
+  box.y = Math.min(bottom - halfH, Math.max(top + halfH, box.y));
   return box;
 }
 
@@ -54,25 +95,14 @@ function separate(boxes, view, locked = []) {
         const other = all[j];
         if (other === boxes[i] || !hits(boxes[i], other)) continue;
         const dy = (boxes[i].h + other.h) / 2 + 6;
-        const dx = (boxes[i].w + other.w) / 2 + 6;
-        const vertical = Math.abs(boxes[i].y - other.y) <= Math.abs(boxes[i].x - other.x) || locked.includes(other);
-        if (vertical) {
-          if (boxes[i].y <= other.y) boxes[i].y -= dy / (locked.includes(other) ? 1 : 2);
-          else boxes[i].y += dy / (locked.includes(other) ? 1 : 2);
-          if (!locked.includes(other) && boxes.includes(other)) {
-            if (boxes[i].y <= other.y) other.y += dy / 2;
-            else other.y -= dy / 2;
-            clampBox(other, view);
-          }
-        } else if (boxes[i].x <= other.x) {
-          boxes[i].x -= dx / 2;
-          if (!locked.includes(other) && boxes.includes(other)) other.x += dx / 2;
-        } else {
-          boxes[i].x += dx / 2;
-          if (!locked.includes(other) && boxes.includes(other)) other.x -= dx / 2;
+        if (boxes[i].y <= other.y) boxes[i].y -= dy / (locked.includes(other) ? 1 : 2);
+        else boxes[i].y += dy / (locked.includes(other) ? 1 : 2);
+        if (!locked.includes(other) && boxes.includes(other)) {
+          if (boxes[i].y <= other.y) other.y += dy / 2;
+          else other.y -= dy / 2;
+          clampBox(other, view);
         }
         clampBox(boxes[i], view);
-        if (!locked.includes(other) && boxes.includes(other)) clampBox(other, view);
         moved = true;
       }
     }
@@ -81,9 +111,84 @@ function separate(boxes, view, locked = []) {
   return boxes;
 }
 
-function legendBox(view) {
-  const phone = view.vw < 520;
-  return { id: "legend", x: phone ? 62 : 70, y: 19, w: phone ? 108 : 124, h: 22 };
+export function readableAngle(x1, y1, x2, y2) {
+  let angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+  if (angle > 90) angle -= 180;
+  if (angle < -90) angle += 180;
+  if (angle > 80) angle -= 180;
+  return angle;
+}
+
+function offsetPoint(a, b, along, normal) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const x = a.x + dx * along;
+  const y = a.y + dy * along;
+  return { x: x + (-dy / len) * normal, y: y + (dx / len) * normal };
+}
+
+function lakeFocused(view, toScreen, ring) {
+  if (!view || view.z < 1.8) return false;
+  const bounds = ringBounds(ring);
+  const nw = toScreen(bounds.minLon, bounds.maxLat);
+  const se = toScreen(bounds.maxLon, bounds.minLat);
+  const cx = (nw.x + se.x) / 2;
+  const cy = (nw.y + se.y) / 2;
+  if (cx < -30 || cy < -30 || cx > view.vw + 30 || cy > view.vh + 30) return false;
+  const height = Math.abs(se.y - nw.y);
+  const width = Math.abs(se.x - nw.x);
+  return height >= view.vh * 0.16 || width >= view.vw * 0.2 || view.z >= 2.3;
+}
+
+function lakeMeasures(id, ring, lengthLabel, widthLabel, view, toScreen, phone) {
+  const north = northTip(ring);
+  const south = southTip(ring);
+  const span = widestSpan(ring);
+  const bounds = ringBounds(ring);
+  const westEdge = toScreen(bounds.minLon, (bounds.minLat + bounds.maxLat) / 2);
+  const eastEdge = toScreen(bounds.maxLon, (bounds.minLat + bounds.maxLat) / 2);
+  const lengthWest = id === "galilee";
+  const lengthLon = lengthWest ? bounds.minLon - 0.035 : bounds.maxLon + 0.04;
+  const lengthA = toScreen(lengthLon, north[1]);
+  const lengthB = toScreen(lengthLon, south[1]);
+  const widthA = toScreen(span.west, span.lat);
+  const widthB = toScreen(span.east, span.lat);
+  const arrows = [
+    { id: `${id}-length`, x1: lengthA.x, y1: lengthA.y, x2: lengthB.x, y2: lengthB.y },
+    { id: `${id}-width`, x1: widthA.x, y1: widthA.y, x2: widthB.x, y2: widthB.y },
+  ];
+  const lengthMid = { x: (lengthA.x + lengthB.x) / 2, y: (lengthA.y + lengthB.y) / 2 };
+  const widthMid = { x: (widthA.x + widthB.x) / 2, y: (widthA.y + widthB.y) / 2 };
+  const labels = [
+    {
+      id: `${id}-length`,
+      text: lengthLabel,
+      x: lengthMid.x + (lengthWest ? -(phone ? 22 : 28) : phone ? 22 : 28),
+      y: lengthMid.y,
+      angle: readableAngle(lengthA.x, lengthA.y, lengthB.x, lengthB.y),
+    },
+    {
+      id: `${id}-width`,
+      text: widthLabel,
+      x: widthMid.x,
+      y: widthMid.y + (phone ? 16 : 18),
+      angle: readableAngle(widthA.x, widthA.y, widthB.x, widthB.y),
+    },
+  ].map((item) => {
+    const size = boxSize([item.text], phone);
+    return clampBox({
+      id: item.id,
+      lines: [item.text],
+      font: size.font,
+      w: size.width,
+      h: size.height,
+      x: item.x,
+      y: item.y,
+      angle: item.angle,
+    }, view);
+  });
+  return { arrows, labels, westEdge, eastEdge };
 }
 
 export function layoutElevationBoxes(view, toScreen, occupied = [], distancesOn = false) {
@@ -150,9 +255,7 @@ export function layoutElevationBoxes(view, toScreen, occupied = [], distancesOn 
       py: item.point.y,
     }, view);
   });
-  const locked = [...occupied];
-  if (distancesOn) locked.push(legendBox(view));
-  separate(boxes, view, locked);
+  separate(boxes, view, occupied);
   return boxes;
 }
 
@@ -162,6 +265,7 @@ export function layoutDistances(view, toScreen, coastLonAt) {
   const beer = toScreen(...BEERSHEBA);
   const jerusalem = toScreen(...JERUSALEM);
   const jericho = toScreen(...JERICHO);
+  const nebo = toScreen(...NEBO);
   const galileeSouth = toScreen(...southTip(waterGeometry.galilee));
   const galileeLat = 32.82;
   const jerLat = 31.778;
@@ -171,6 +275,7 @@ export function layoutDistances(view, toScreen, coastLonAt) {
   const judahCoast = coastLonAt(judahLat);
   const galileeWest = westLon(waterGeometry.galilee, galileeLat);
   const deadWest = westLon(waterGeometry.deadSea, judahLat);
+  const deadEast = eastLon(waterGeometry.deadSea);
 
   const coastAt = (lat) => {
     const lon = coastLonAt(lat);
@@ -181,11 +286,11 @@ export function layoutDistances(view, toScreen, coastLonAt) {
   const medWest = coastAt(jerLat) || toScreen(34.62, jerLat);
   const judahWest = coastAt(judahLat) || toScreen(34.57, judahLat);
   const judahEast = toScreen(deadWest, judahLat);
+  const eastAnchor = Math.max(dan.x, beer.x, nebo.x, toScreen(deadEast, 31.5).x);
+  const barX = Math.min(view.vw - (phone ? 22 : 28), eastAnchor + (phone ? 20 : 30));
 
-  const shoreXs = [dan, beer, galWest, medWest, judahWest]
-    .map((point) => point?.x)
-    .filter((x) => x != null);
-  const barX = Math.max(18, Math.min(...shoreXs, dan.x, beer.x) - (phone ? 16 : 26));
+  const jerichoOffset = offsetPoint(jerusalem, jericho, 0.52, phone ? 16 : 18);
+  const galileeOffset = offsetPoint(jerusalem, galileeSouth, 0.48, phone ? -22 : -28);
 
   const arrows = [
     {
@@ -196,12 +301,13 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       x2: barX,
       y2: beer.y,
       ticks: [
-        { x1: dan.x - 8, y1: dan.y, x2: barX, y2: dan.y },
-        { x1: beer.x - 8, y1: beer.y, x2: barX, y2: beer.y },
+        { x1: dan.x + 8, y1: dan.y, x2: barX, y2: dan.y },
+        { x1: beer.x + 8, y1: beer.y, x2: barX, y2: beer.y },
       ],
-      label: "~150 mi",
-      lx: barX + (phone ? 34 : 42),
-      ly: dan.y + (beer.y - dan.y) * 0.62,
+      label: "150 mi",
+      lx: barX - (phone ? 16 : 20),
+      ly: dan.y + (beer.y - dan.y) * 0.5,
+      angle: readableAngle(barX, beer.y, barX, dan.y),
     },
     {
       id: "galilee-width",
@@ -210,9 +316,10 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       y1: galWest.y,
       x2: galEast.x,
       y2: galEast.y,
-      label: "~30 mi",
+      label: "30 mi",
       lx: (galWest.x + galEast.x) / 2,
       ly: galWest.y - (phone ? 16 : 18),
+      angle: 0,
     },
     {
       id: "med-jerusalem",
@@ -224,6 +331,7 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       label: "36 mi",
       lx: medWest.x + (jerusalem.x - medWest.x) * 0.42,
       ly: jerusalem.y - (phone ? 15 : 17),
+      angle: 0,
     },
     {
       id: "jerusalem-jericho",
@@ -233,8 +341,9 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       x2: jericho.x,
       y2: jericho.y,
       label: "14 mi",
-      lx: (jerusalem.x + jericho.x) / 2 + (phone ? 4 : 6),
-      ly: Math.min(jerusalem.y, jericho.y) - (phone ? 22 : 24),
+      lx: jerichoOffset.x,
+      ly: jerichoOffset.y,
+      angle: readableAngle(jerusalem.x, jerusalem.y, jericho.x, jericho.y),
     },
     {
       id: "judah-width",
@@ -243,9 +352,10 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       y1: judahWest.y,
       x2: judahEast.x,
       y2: judahEast.y,
-      label: "~50 mi",
+      label: "50 mi",
       lx: judahWest.x + (judahEast.x - judahWest.x) * 0.48,
       ly: judahWest.y + (phone ? 16 : 18),
+      angle: 0,
     },
     {
       id: "jerusalem-galilee",
@@ -255,15 +365,17 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       x2: galileeSouth.x,
       y2: galileeSouth.y,
       label: "68 mi",
-      lx: (jerusalem.x + galileeSouth.x) / 2 + (phone ? 30 : 40),
-      ly: (jerusalem.y + galileeSouth.y) / 2 + (phone ? 6 : 4),
+      lx: galileeOffset.x,
+      ly: galileeOffset.y,
+      angle: readableAngle(jerusalem.x, jerusalem.y, galileeSouth.x, galileeSouth.y),
     },
   ];
 
-  const labels = arrows.map((arrow) => {
+  const labels = arrows.flatMap((arrow) => {
+    if (arrow.lx < -12 || arrow.ly < -12 || arrow.lx > view.vw + 12 || arrow.ly > view.vh + 12) return [];
     const lines = [arrow.label];
     const size = boxSize(lines, phone);
-    return clampBox({
+    return [clampBox({
       id: arrow.id,
       lines,
       font: size.font,
@@ -271,10 +383,24 @@ export function layoutDistances(view, toScreen, coastLonAt) {
       h: size.height,
       x: arrow.lx,
       y: arrow.ly,
-    }, view);
+      angle: arrow.angle || 0,
+    }, view)];
   });
-  separate(labels, view, [legendBox(view)]);
-  return { arrows, labels };
+
+  const lakes = [];
+  const lakeLabels = [];
+  if (lakeFocused(view, toScreen, waterGeometry.galilee)) {
+    const galilee = lakeMeasures("galilee", waterGeometry.galilee, "13 mi", "8 mi", view, toScreen, phone);
+    lakes.push(...galilee.arrows);
+    lakeLabels.push(...galilee.labels);
+  }
+  if (lakeFocused(view, toScreen, waterGeometry.deadSea)) {
+    const dead = lakeMeasures("dead", waterGeometry.deadSea, "50 mi", "11 mi", view, toScreen, phone);
+    lakes.push(...dead.arrows);
+    lakeLabels.push(...dead.labels);
+  }
+
+  return { arrows, labels, lakes, lakeLabels };
 }
 
 export function leaderEnd(box) {
