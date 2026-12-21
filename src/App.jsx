@@ -243,6 +243,7 @@ export default function App() {
                 pins={model.pins}
                 hiRes={hiRes}
                 tapEnabled={model.tap}
+                elevations={!(view === "quiz" && quiz?.phase === "ask")}
                 onTap={answerFind}
                 onPin={(id) => setSelectedId(id)}
                 focus={model.focus}

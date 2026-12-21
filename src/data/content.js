@@ -74,6 +74,7 @@ export const waters = [
     bufferKm: 6,
     anchor: [35.58, 32.82],
     labelAt: [36.05, 32.95],
+    elevFt: -700,
     photo: "sea-of-galilee",
     blurb:
       "The Sea of Chinnereth (Numbers 34:11), later the Sea of Galilee and the Lake of Gennesaret. The surface sits about 700 feet below sea level. It is a small harp-shaped lake, but the Gospels treat it as the center of Jesus' ministry in the north. Capernaum is on the northwest shore.",
@@ -92,6 +93,7 @@ export const waters = [
     bufferKm: 8,
     anchor: [35.48, 31.5],
     labelAt: [36.05, 31.35],
+    elevFt: -1400,
     photo: "dead-sea",
     blurb:
       "The Salt Sea (Genesis 14:3; Numbers 34:3). Nothing flows out of it. The surface is about 1,400 feet below sea level, the lowest place on earth. Jerusalem, only about fifteen miles west, is about 2,500 feet above sea level. The drop between them is the Wilderness of Judah.",
@@ -278,12 +280,12 @@ export const regions = [
     unit: "regions",
     kind: "region",
     name: "Jezreel Valley",
-    short: "Jezreel",
+    short: "Jezreel Valley",
     quiz: true,
     fill: "rgba(210, 176, 72, 0.52)",
     stroke: "rgba(255, 230, 160, 0.95)",
     anchor: [35.32, 32.58],
-    labelAt: [35.16, 32.58],
+    labelAt: [35.255, 32.575],
     polygons: [[
       [35.08, 32.62], [35.20, 32.67], [35.34, 32.66], [35.46, 32.62], [35.52, 32.55],
       [35.46, 32.48], [35.32, 32.47], [35.18, 32.50], [35.08, 32.55],
@@ -343,7 +345,7 @@ export const regions = [
     stroke: "none",
     labelOnly: true,
     anchor: [35.36, 31.58],
-    labelAt: [35.34, 31.50],
+    labelAt: [35.305, 31.60],
     polygons: [[
       [35.30, 31.90], [35.42, 31.88], [35.46, 31.72], [35.42, 31.52], [35.36, 31.38],
       [35.30, 31.50], [35.28, 31.72],
@@ -492,10 +494,10 @@ export const sites = [
     "In the hills of Ephraim, where the tabernacle stood and Samuel heard the Lord (Joshua 18:1; 1 Samuel 1–3)."),
   site("bethel", "Bethel", [35.238, 31.93], "bethel-ai", true, 1,
     "On the Ridge Route, where Jacob dreamed (Genesis 28). Jeroboam set a golden calf here, the southern twin of Dan (1 Kings 12:29). Ai, the next city after Jericho, sits on this same ridge, the high ground of the conquest (Joshua 7–8)."),
-  site("jericho", "Jericho", [35.444, 31.871], "jericho", true, 1,
-    "The city of palm trees at the bottom of the rift, just north of the Dead Sea. Israel crossed the Jordan and took it first (Joshua 6). The road from here up to Jerusalem climbs through the wilderness."),
-  site("jerusalem", "Jerusalem", [35.235, 31.778], "jerusalem-views", true, 1,
-    "On the Ridge Route, about 2,500 feet above sea level. David took the City of David, the spur south of what became the Temple Mount (2 Samuel 5:6–9). Solomon built the temple on the threshing floor north of that spur (2 Chronicles 3:1). The city is in Benjamin, on Judah's northern edge."),
+  Object.assign(site("jericho", "Jericho", [35.444, 31.871], "jericho", true, 1,
+    "The city of palm trees at the bottom of the rift, just north of the Dead Sea. Israel crossed the Jordan and took it first (Joshua 6). The road from here up to Jerusalem climbs through the wilderness."), { elevFt: -850 }),
+  Object.assign(site("jerusalem", "Jerusalem", [35.235, 31.778], "jerusalem-views", true, 1,
+    "On the Ridge Route, about 2,500 feet above sea level. David took the City of David, the spur south of what became the Temple Mount (2 Samuel 5:6–9). Solomon built the temple on the threshing floor north of that spur (2 Chronicles 3:1). The city is in Benjamin, on Judah's northern edge."), { elevFt: 2500 }),
   site("bethlehem", "Bethlehem", [35.208, 31.705], "bethlehem", true, 1,
     "Six miles south of Jerusalem, on the same ridge. Ruth and Boaz, David the shepherd, Micah's promise (Micah 5:2), and the birth of Jesus (Luke 2). The hillsides around it are grazing land. Shepherds were in the fields nearby."),
   site("hebron", "Hebron", [35.1, 31.532], "hebron", true, 1,
@@ -535,6 +537,12 @@ function site(id, name, point, photo, quiz, rank, blurb) {
     blurb,
   };
 }
+
+export const elevations = [
+  { id: "galilee-elev", name: "Sea of Galilee", elevFt: -700, at: [35.575, 32.815], kind: "water" },
+  { id: "dead-elev", name: "Dead Sea", elevFt: -1400, at: [35.49, 31.48], kind: "water" },
+  { id: "nebo-elev", name: "Mount Nebo", elevFt: 2700, at: [35.725, 31.768], labelAt: [35.98, 31.72], kind: "peak" },
+];
 
 export const labels = [
   { id: "hermon-label", name: "Mount Hermon", short: "Hermon", anchor: [35.86, 33.35], labelAt: [36.15, 33.32] },

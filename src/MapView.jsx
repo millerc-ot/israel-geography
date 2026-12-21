@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VB_H, VB_W, pointAlong, projectNorm, unprojectNorm } from "./geo.js";
+import { elevations } from "./data/content.js";
 import { waterGeometry } from "./data/waters.js";
 import { eastLimit, landPath, regionPath } from "./regionShape.js";
 
@@ -72,8 +73,56 @@ function labelWidth(name) {
   return Math.min(148, Math.max(52, name.length * 7.1 + 14));
 }
 
-function labelHalfHeight(view) {
-  return view.vw < 860 ? 9 : 11;
+function labelHalfHeight(view, elevationsOn = false) {
+  const base = view.vw < 860 ? 9 : 11;
+  return elevationsOn ? base + 7 : base;
+}
+
+function formatFeet(feet) {
+  const sign = feet < 0 ? "−" : "+";
+  return `${sign}${Math.abs(feet).toLocaleString("en-US")} ft`;
+}
+
+const RIDGE = [
+  [35.10, 31.532],
+  [35.18, 31.62],
+  [35.207, 31.705],
+  [35.235, 31.778],
+];
+
+function lonAtLat(samples, lat) {
+  const ordered = samples.slice().sort((a, b) => a[1] - b[1]);
+  if (lat <= ordered[0][1]) return ordered[0][0];
+  if (lat >= ordered[ordered.length - 1][1]) return ordered[ordered.length - 1][0];
+  for (let i = 1; i < ordered.length; i++) {
+    const a = ordered[i - 1];
+    const b = ordered[i];
+    if (lat >= a[1] && lat <= b[1]) {
+      const t = (lat - a[1]) / (b[1] - a[1] || 1);
+      return a[0] + (b[0] - a[0]) * t;
+    }
+  }
+  return ordered[ordered.length - 1][0];
+}
+
+const DEAD_WEST = (() => {
+  const byLat = new Map();
+  for (const [lon, lat] of waterGeometry.deadSea) {
+    const key = lat.toFixed(3);
+    const prev = byLat.get(key);
+    if (prev == null || lon < prev) byLat.set(key, lon);
+  }
+  return [...byLat.entries()].map(([lat, lon]) => [lon, Number(lat)]).sort((a, b) => a[1] - b[1]);
+})();
+
+function deadWestLon(lat) {
+  return lonAtLat(DEAD_WEST, lat);
+}
+
+function wildernessPose(lat = 31.60) {
+  const ridge = lonAtLat(RIDGE, lat);
+  const shore = deadWestLon(lat);
+  return [(ridge + shore) / 2, lat];
 }
 
 function sideFor(pin) {
@@ -244,8 +293,8 @@ function aimLeader(item) {
   item.y2 = item.y;
 }
 
-function layoutCallouts(pinScreen, view, toScreen) {
-  const halfH = labelHalfHeight(view);
+function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
+  const halfH = labelHalfHeight(view, elevationsOn);
   const gap = halfH * 2 + (view.vw < 520 ? 14 : 16);
   const top = 12;
   const bottom = view.vh - 62;
@@ -257,12 +306,14 @@ function layoutCallouts(pinScreen, view, toScreen) {
   const sides = { west: [], east: [] };
   for (const { pin, pos } of chosen) {
     const name = pin.item.short || pin.item.name;
+    const elev = elevationsOn && pin.item.elevFt != null ? formatFeet(pin.item.elevFt) : "";
     sides[sideFor(pin)].push({
       key: pin.item.id,
       name,
+      elev,
       pinX: pos.x,
       pinY: pos.y,
-      width: labelWidth(name),
+      width: Math.max(labelWidth(name), elev ? labelWidth(elev) : 0),
       active: pin.state === "selected" || pin.state === "target",
       side: sideFor(pin),
     });
@@ -311,8 +362,8 @@ function layoutCallouts(pinScreen, view, toScreen) {
   return out;
 }
 
-function wildernessSafeHalf(item, stacked) {
-  if (item.id === "wilderness") return 22;
+function wildernessSafeHalf(item, stacked, view) {
+  if (item.id === "wilderness") return Math.round(atlasWidth(item, view || { vw: 800 }) / 2);
   if (stacked) return 18;
   return item.unit === "regions" ? 11 : 9;
 }
@@ -320,12 +371,13 @@ function wildernessSafeHalf(item, stacked) {
 function atlasLines(item) {
   if (item.id === "upper-galilee") return ["Upper", "Galilee"];
   if (item.id === "lower-galilee") return ["Lower", "Galilee"];
+  if (item.id === "jezreel") return ["Jezreel", "Valley"];
   return null;
 }
 
 function atlasWidth(item, view) {
   const name = item.short || item.name;
-  if (item.id === "wilderness") return Math.max(62, name.length * 6.4 + 8);
+  if (item.id === "wilderness") return Math.max(view.vw < 520 ? 78 : 108, name.length * (view.vw < 520 ? 7.4 : 9.2) + 10);
   if (item.unit === "regions") {
     const lines = atlasLines(item);
     const text = lines ? lines.reduce((best, line) => (line.length > best.length ? line : best), "") : name;
@@ -339,14 +391,43 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
   const labels = [];
   for (const shape of shapes) {
     if (!shape.labeled) continue;
-    const at = shape.item.labelAt || shape.item.anchor;
+    const wilderness = shape.item.id === "wilderness";
+    const at = wilderness ? wildernessPose(shape.item.labelAt?.[1] || 31.60) : (shape.item.labelAt || shape.item.anchor);
     if (!at) continue;
     const pos = toScreen(at[0], at[1]);
     if (pos.x < -36 || pos.y < -28 || pos.x > view.vw + 36 || pos.y > view.vh + 28) continue;
     const width = atlasWidth(shape.item, view);
     const stacked = Boolean(atlasLines(shape.item));
-    const halfH = wildernessSafeHalf(shape.item, stacked);
-    const wilderness = shape.item.id === "wilderness";
+    const halfH = wildernessSafeHalf(shape.item, stacked, view);
+    if (wilderness) {
+      const north = toScreen(deadWestLon(31.70), 31.70);
+      const south = toScreen(deadWestLon(31.40), 31.40);
+      const angle = (Math.atan2(south.y - north.y, south.x - north.x) * 180) / Math.PI + 180;
+      let x = pos.x;
+      let y = pos.y;
+      const span = Math.max(18, halfH);
+      for (const dy of [0, -16, 16, -28, 28]) {
+        const ny = pos.y + dy;
+        if (ny < span || ny > view.vh - span) continue;
+        const blocked = pinScreen.some(({ pos: pin }) => Math.abs(pin.x - x) < 16 && Math.abs(pin.y - ny) < span)
+          || callouts.some((callout) => Math.abs(callout.y - ny) < span && Math.abs(callout.x - x) < 28);
+        if (!blocked) {
+          y = ny;
+          break;
+        }
+      }
+      labels.push({
+        key: shape.item.id,
+        item: shape.item,
+        x,
+        y,
+        width: 18,
+        halfH: span,
+        angle,
+        emphasis: shape.role === "emphasis",
+      });
+      continue;
+    }
     const blockedAt = (x, y) =>
       pinScreen.some(({ pos: pin }) => pin.x > x - width / 2 - 10 && pin.x < x + width / 2 + 10 && pin.y > y - halfH - 10 && pin.y < y + halfH + 10) ||
       labels.some((other) => Math.abs(other.x - x) < (other.width + width) / 2 + 4 && Math.abs(other.y - y) < (other.halfH || 11) + halfH + 2) ||
@@ -427,12 +508,59 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
   return labels;
 }
 
+function layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) {
+  const marks = [];
+  for (const item of elevations) {
+    const peak = toScreen(item.at[0], item.at[1]);
+    const labelAt = item.labelAt || item.at;
+    let pos = toScreen(labelAt[0], labelAt[1]);
+    if (peak.x < -20 || peak.y < -20 || peak.x > view.vw + 20 || peak.y > view.vh + 20) continue;
+    const text = item.kind === "peak" ? `${item.name}  ${formatFeet(item.elevFt)}` : formatFeet(item.elevFt);
+    const width = Math.max(54, text.length * (view.vw < 520 ? 5.4 : 6.2) + 8);
+    const height = item.kind === "peak" ? 28 : 16;
+    const offsets = item.kind === "water"
+      ? [[0, 0], [0, 14], [0, -14], [16, 0], [-16, 0], [18, 12], [-18, 12]]
+      : [[0, 0], [10, -8], [10, 8], [0, -16], [0, 16]];
+    let best = pos;
+    for (const [dx, dy] of offsets) {
+      const nx = pos.x + dx;
+      const ny = pos.y + dy;
+      if (nx < width / 2 + 4 || nx > view.vw - width / 2 - 4 || ny < 12 || ny > view.vh - 16) continue;
+      const hitCallout = callouts.some((callout) => {
+        const left = callout.side === "west" ? callout.x - callout.width : callout.x;
+        const right = callout.side === "west" ? callout.x : callout.x + callout.width;
+        return ny > callout.y - 18 && ny < callout.y + 18 && nx + width / 2 > left - 4 && nx - width / 2 < right + 4;
+      });
+      const hitLabel = shapeLabels.some((label) => Math.abs(label.x - nx) < (label.width + width) / 2 + 4 && Math.abs(label.y - ny) < (label.halfH || 12) + height / 2);
+      const hitPin = pinScreen.some(({ pos: pin }) => Math.hypot(pin.x - nx, pin.y - ny) < 16);
+      const hitMark = marks.some((mark) => Math.abs(mark.x - nx) < (mark.width + width) / 2 + 4 && Math.abs(mark.y - ny) < 16);
+      if (!hitCallout && !hitLabel && !hitPin && !hitMark) {
+        best = { x: nx, y: ny };
+        break;
+      }
+    }
+    marks.push({
+      key: item.id,
+      kind: item.kind,
+      name: item.name,
+      text: formatFeet(item.elevFt),
+      x: best.x,
+      y: best.y,
+      peakX: peak.x,
+      peakY: peak.y,
+      width,
+    });
+  }
+  return marks;
+}
+
 export default function MapView({
   shapes = [],
   waters = [],
   pins = [],
   hiRes,
   tapEnabled,
+  elevations: elevationsOn = false,
   onTap,
   onPin,
   focus,
@@ -628,8 +756,9 @@ export default function MapView({
     ? pins.map((pin) => ({ pin, pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]) }))
     : [];
 
-  const callouts = view ? layoutCallouts(pinScreen, view, toScreen) : [];
+  const callouts = view ? layoutCallouts(pinScreen, view, toScreen, elevationsOn) : [];
   const shapeLabels = view ? layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) : [];
+  const elevMarks = view && elevationsOn ? layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) : [];
 
   let scalePx = 80;
   if (view) {
@@ -756,7 +885,7 @@ export default function MapView({
                 key={label.key}
                 type="button"
                 className={className}
-                style={{ left: label.x, top: label.y }}
+                style={{ left: label.x, top: label.y, transform: `translate(-50%, -50%) rotate(${label.angle || 0}deg)` }}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => onPin?.(label.item.id)}
               >
@@ -779,8 +908,22 @@ export default function MapView({
             className={`callout${callout.side === "west" ? " is-west" : ""}${callout.active ? " is-active" : ""}`}
             style={{ left: callout.x, top: callout.y }}
           >
-            {callout.name}
+            <span>{callout.name}</span>
+            {callout.elev && <span className="callout-elev">{callout.elev}</span>}
           </div>
+        ))}
+
+      {view &&
+        elevMarks.map((mark) => (
+          <div key={mark.key} className={`elev-mark${mark.kind === "peak" ? " is-peak" : ""}`} style={{ left: mark.x, top: mark.y }}>
+            {mark.kind === "peak" && <span className="elev-name">{mark.name}</span>}
+            <span className="elev-ft">{mark.text}</span>
+          </div>
+        ))}
+
+      {view &&
+        elevMarks.filter((mark) => mark.kind === "peak").map((mark) => (
+          <div key={`${mark.key}-peak`} className="peak-mark" style={{ left: mark.peakX, top: mark.peakY }} aria-hidden="true" />
         ))}
 
       {view &&
