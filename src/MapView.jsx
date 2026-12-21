@@ -68,7 +68,11 @@ function wantsLabel(pin, z) {
 }
 
 function labelWidth(name) {
-  return Math.min(128, Math.max(48, name.length * 6.6 + 12));
+  return Math.min(148, Math.max(52, name.length * 7.1 + 14));
+}
+
+function labelHalfHeight(view) {
+  return view.vw < 860 ? 9 : 11;
 }
 
 function sideFor(pin) {
@@ -76,21 +80,44 @@ function sideFor(pin) {
   return lon >= 35.42 ? "east" : "west";
 }
 
-function stackSide(items, top, bottom, gap) {
+function stackSide(items, top, bottom, gap, reset = true) {
   const sorted = items.slice().sort((a, b) => a.pinY - b.pinY || a.name.localeCompare(b.name));
-  let cursor = top;
+  if (!sorted.length) return sorted;
+  const room = Math.max(0, bottom - top);
+  const step = sorted.length > 1 ? Math.min(gap, Math.max(18, room / (sorted.length - 1))) : gap;
   for (const item of sorted) {
-    item.y = Math.max(item.pinY, cursor);
-    cursor = item.y + gap;
+    const anchor = reset || item.y == null ? item.pinY : item.y;
+    item.y = Math.min(bottom, Math.max(top, anchor));
   }
-  const overflow = sorted.length ? sorted[sorted.length - 1].y - (bottom - gap) : 0;
-  if (overflow > 0) {
-    for (const item of sorted) item.y -= overflow;
+  for (let iter = 0; iter < 18; iter++) {
+    for (let i = 1; i < sorted.length; i++) {
+      const overlap = sorted[i - 1].y + step - sorted[i].y;
+      if (overlap > 0.4) {
+        sorted[i - 1].y -= overlap / 2;
+        sorted[i].y += overlap / 2;
+      }
+    }
     if (sorted[0].y < top) {
-      let y = top;
-      for (const item of sorted) {
-        item.y = y;
-        y += gap;
+      const shift = top - sorted[0].y;
+      for (const item of sorted) item.y += shift;
+    }
+    const last = sorted[sorted.length - 1];
+    if (last.y > bottom) {
+      const shift = last.y - bottom;
+      for (const item of sorted) item.y -= shift;
+    }
+    if (sorted[0].y < top) sorted[0].y = top;
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].y < sorted[i - 1].y + step) sorted[i].y = sorted[i - 1].y + step;
+    }
+    if (sorted[sorted.length - 1].y > bottom) {
+      sorted[sorted.length - 1].y = bottom;
+      for (let i = sorted.length - 2; i >= 0; i--) {
+        if (sorted[i].y > sorted[i + 1].y - step) sorted[i].y = sorted[i + 1].y - step;
+      }
+      if (sorted[0].y < top) {
+        sorted[0].y = top;
+        for (let i = 1; i < sorted.length; i++) sorted[i].y = sorted[i - 1].y + step;
       }
     }
   }
@@ -109,26 +136,118 @@ function shoreXAt(view, sy, toScreen) {
   return toScreen(lon, lat).x;
 }
 
-function clearPins(item, pinScreen, side) {
-  for (let pass = 0; pass < 4; pass++) {
-    let moved = false;
-    const left = side === "west" ? item.x - item.width : item.x;
-    const right = side === "west" ? item.x : item.x + item.width;
-    for (const { pos } of pinScreen) {
-      if (Math.abs(pos.y - item.y) > 13) continue;
-      if (pos.x < left - 10 || pos.x > right + 10) continue;
-      if (side === "west") item.x = Math.min(item.x, pos.x - 12);
-      else item.x = Math.max(item.x, pos.x + 12);
-      moved = true;
-    }
-    if (!moved) break;
+function shoreNear(view, sy, toScreen) {
+  const direct = shoreXAt(view, sy, toScreen);
+  if (direct != null) return direct;
+  for (let dy = 8; dy <= 140; dy += 8) {
+    const north = shoreXAt(view, sy - dy, toScreen);
+    if (north != null) return north;
+    const south = shoreXAt(view, sy + dy, toScreen);
+    if (south != null) return south;
+  }
+  return null;
+}
+
+function labelBox(item, halfH) {
+  return {
+    left: item.side === "west" ? item.x - item.width : item.x,
+    right: item.side === "west" ? item.x : item.x + item.width,
+    top: item.y - halfH,
+    bottom: item.y + halfH,
+  };
+}
+
+function pinGap(item, pos, halfH) {
+  const box = labelBox(item, halfH);
+  const dx = pos.x < box.left ? box.left - pos.x : pos.x > box.right ? pos.x - box.right : 0;
+  const dy = pos.y < box.top ? box.top - pos.y : pos.y > box.bottom ? pos.y - box.bottom : 0;
+  if (dx === 0 && dy === 0) return 0;
+  return Math.hypot(dx, dy);
+}
+
+function labelHitsPin(item, pos, halfH, pad) {
+  return pinGap(item, pos, halfH) < pad;
+}
+
+function placeLabel(item, side, view, toScreen) {
+  if (side === "west") {
+    const margin = item.width + 10;
+    const shore = shoreNear(view, item.y, toScreen);
+    let right = item.pinX - 22;
+    if (shore != null && shore >= margin + 6) right = Math.min(right, shore - 12);
+    else right = Math.min(right, margin);
+    if (item.pinX - 16 >= margin) right = Math.min(right, item.pinX - 16);
+    right = Math.max(right, margin);
+    item.x = Math.min(right, view.vw - 8);
+  } else {
+    item.x = item.pinX + 20;
+    if (item.x + item.width > view.vw - 8) item.x = Math.max(8, view.vw - 8 - item.width);
+    item.x = Math.max(item.pinX + 16, item.x);
+    if (item.x + item.width > view.vw - 8) item.x = Math.max(8, view.vw - 8 - item.width);
   }
 }
 
+const PIN_CLEAR = 12;
+
+function clearPins(item, pinScreen, side, view, halfH) {
+  const minX = item.width + 8;
+  const maxX = view.vw - 8;
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    for (const { pos } of pinScreen) {
+      if (!labelHitsPin(item, pos, halfH, PIN_CLEAR)) continue;
+      const box = labelBox(item, halfH);
+      if (side === "west" && pos.x >= box.left - 2) {
+        const next = Math.min(item.x, pos.x - PIN_CLEAR);
+        if (next >= minX && next < item.x - 0.5) {
+          item.x = next;
+          moved = true;
+        }
+      } else if (side === "east" && pos.x <= box.right + 2) {
+        const next = Math.max(item.x, pos.x + PIN_CLEAR);
+        if (next + item.width <= maxX && next > item.x + 0.5) {
+          item.x = next;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return pinScreen.some(({ pos }) => labelHitsPin(item, pos, halfH, PIN_CLEAR));
+}
+
+function nudgeOffPins(item, pinScreen, halfH, top, bottom) {
+  for (let pass = 0; pass < 6; pass++) {
+    const hit = pinScreen.find(({ pos }) => labelHitsPin(item, pos, halfH, PIN_CLEAR));
+    if (!hit) return;
+    const clear = halfH + PIN_CLEAR + 2;
+    const up = hit.pos.y - clear;
+    const down = hit.pos.y + clear;
+    const preferUp = Math.abs(item.pinY - hit.pos.y) < 1 ? item.y <= hit.pos.y : Math.abs(up - item.pinY) <= Math.abs(down - item.pinY);
+    const first = preferUp ? up : down;
+    const second = preferUp ? down : up;
+    if (first >= top && first <= bottom) item.y = first;
+    else if (second >= top && second <= bottom) item.y = second;
+    else item.y = Math.min(bottom, Math.max(top, first));
+  }
+}
+
+function aimLeader(item) {
+  const dx = item.pinX - item.x;
+  const dy = item.pinY - item.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const stop = Math.min(8, Math.max(5, len * 0.18));
+  item.x1 = item.pinX - (dx / len) * stop;
+  item.y1 = item.pinY - (dy / len) * stop;
+  item.x2 = item.x;
+  item.y2 = item.y;
+}
+
 function layoutCallouts(pinScreen, view, toScreen) {
-  const gap = view.vw < 520 ? 17 : 18;
-  const top = 10;
-  const bottom = view.vh - 58;
+  const halfH = labelHalfHeight(view);
+  const gap = halfH * 2 + (view.vw < 520 ? 14 : 16);
+  const top = 12;
+  const bottom = view.vh - 62;
   const chosen = pinScreen.filter(({ pin, pos }) => {
     if (!pin.item.anchor) return false;
     if (pos.x < -8 || pos.y < -8 || pos.x > view.vw + 8 || pos.y > view.vh + 8) return false;
@@ -150,30 +269,41 @@ function layoutCallouts(pinScreen, view, toScreen) {
   const out = [];
   for (const side of ["west", "east"]) {
     const stacked = stackSide(sides[side], top, bottom, gap);
-    for (const item of stacked) {
-      if (side === "west") {
-        const lat = latAtScreenY(view, item.y);
-        const shore = shoreXAt(view, item.y, toScreen);
-        let right = item.pinX - 16;
-        if (shore != null && lat >= 31.28 && shore > 24) right = shore - 10;
-        right = Math.min(right, item.pinX - 12);
-        right = Math.max(right, item.width + 6);
-        right = Math.min(right, view.vw - 6);
-        item.x = right;
-        clearPins(item, pinScreen, "west");
-        item.x = Math.max(item.width + 6, Math.min(item.x, item.pinX - 12, view.vw - 6));
-        const edge = item.x;
-        const elbow = Math.min(item.pinX - 6, edge + 12);
-        item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
-      } else {
-        item.x = item.pinX + 16;
-        clearPins(item, pinScreen, "east");
-        if (item.x + item.width > view.vw - 6) item.x = Math.max(item.pinX + 12, view.vw - 6 - item.width);
-        item.x = Math.max(6, item.x);
-        const edge = item.x;
-        const elbow = Math.max(item.pinX + 6, edge - 12);
-        item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
+    for (let pass = 0; pass < 8; pass++) {
+      let blockedAny = false;
+      for (const item of stacked) {
+        placeLabel(item, side, view, toScreen);
+        clearPins(item, pinScreen, side, view, halfH);
       }
+      for (const item of stacked) {
+        if (!pinScreen.some(({ pos }) => labelHitsPin(item, pos, halfH, PIN_CLEAR))) continue;
+        nudgeOffPins(item, pinScreen, halfH, top, bottom);
+        blockedAny = true;
+      }
+      if (!blockedAny) break;
+      for (let i = stacked.length - 2; i >= 0; i--) {
+        if (stacked[i].y > stacked[i + 1].y - gap) stacked[i].y = stacked[i + 1].y - gap;
+      }
+      for (let i = 1; i < stacked.length; i++) {
+        if (stacked[i].y < stacked[i - 1].y + gap) stacked[i].y = stacked[i - 1].y + gap;
+      }
+      if (stacked.length && stacked[stacked.length - 1].y > bottom) {
+        stacked[stacked.length - 1].y = bottom;
+        for (let i = stacked.length - 2; i >= 0; i--) {
+          if (stacked[i].y > stacked[i + 1].y - gap) stacked[i].y = stacked[i + 1].y - gap;
+        }
+      }
+      if (stacked.length && stacked[0].y < top) {
+        const shift = top - stacked[0].y;
+        for (const item of stacked) item.y += shift;
+      }
+    }
+    for (const item of stacked) {
+      placeLabel(item, side, view, toScreen);
+      clearPins(item, pinScreen, side, view, halfH);
+      if (side === "west") item.x = Math.max(item.width + 8, Math.min(item.x, view.vw - 8));
+      else item.x = Math.max(8, Math.min(item.x, view.vw - 8 - item.width));
+      aimLeader(item);
       out.push(item);
     }
   }
@@ -499,7 +629,7 @@ export default function MapView({
       {view && (
         <svg className="leaders" aria-hidden="true">
           {callouts.map((callout) => (
-            <polyline key={callout.key} points={callout.points} />
+            <line key={callout.key} x1={callout.x1} y1={callout.y1} x2={callout.x2} y2={callout.y2} />
           ))}
         </svg>
       )}
