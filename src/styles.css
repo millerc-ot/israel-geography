@@ -189,9 +189,13 @@ img { max-width: 100%; }
 .region-label.is-stacked {
   display: flex;
   flex-direction: column;
-  gap: 0.12em;
+  gap: 0.04em;
   letter-spacing: 0.16em;
-  line-height: 1.05;
+  line-height: 1;
+}
+.region-label.is-jezreel {
+  font-size: 0.84rem;
+  letter-spacing: 0.14em;
 }
 .region-label.is-wilderness {
   pointer-events: auto;
@@ -218,13 +222,15 @@ img { max-width: 100%; }
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  line-height: 1.05;
+  line-height: 1.02;
+  padding: 1px 5px 1px;
 }
 .callout.is-west { transform: translate(-100%, -50%); align-items: flex-end; }
 .callout-elev {
   color: rgba(232, 206, 168, 0.86);
-  font-size: 0.62rem;
-  letter-spacing: 0.02em;
+  font-size: 0.58rem;
+  letter-spacing: 0.01em;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .elev-mark {
@@ -490,6 +496,7 @@ h3 { font-size: 1.05rem; margin: 1.1rem 0 0.35rem; }
   .callout, .map-label, .map-name { font-size: 0.7rem; }
   .region-label { font-size: 0.64rem; letter-spacing: 0.08em; }
   .region-label.is-stacked { letter-spacing: 0.1em; }
+  .region-label.is-jezreel { font-size: 0.6rem; letter-spacing: 0.08em; }
   .region-label.is-wilderness { font-size: 0.66rem; letter-spacing: 0.16em; }
   .callout-elev, .elev-mark { font-size: 0.58rem; }
   .mini-map { width: 28%; }

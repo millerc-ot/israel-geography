@@ -73,9 +73,15 @@ function labelWidth(name) {
   return Math.min(148, Math.max(52, name.length * 7.1 + 14));
 }
 
-function labelHalfHeight(view, elevationsOn = false) {
+function labelHalfHeight(view, elevated = false) {
   const base = view.vw < 860 ? 9 : 11;
-  return elevationsOn ? base + 7 : base;
+  return elevated ? base + 5 : base;
+}
+
+function zoomFloor(view, halfH, side) {
+  const clear = view.vh - 14 - halfH;
+  if (side !== "west") return clear;
+  return Math.min(clear, view.vh - 12 - 44 - 10 - halfH);
 }
 
 function formatFeet(feet) {
@@ -130,44 +136,56 @@ function sideFor(pin) {
   return lon >= 35.42 ? "east" : "west";
 }
 
+function pairGap(a, b, gap) {
+  return Math.max(gap, (a.halfH || 9) + (b.halfH || 9) + 3);
+}
+
 function stackSide(items, top, bottom, gap, reset = true) {
   const sorted = items.slice().sort((a, b) => a.pinY - b.pinY || a.name.localeCompare(b.name));
   if (!sorted.length) return sorted;
-  const room = Math.max(0, bottom - top);
-  const step = sorted.length > 1 ? Math.min(gap, Math.max(18, room / (sorted.length - 1))) : gap;
   for (const item of sorted) {
     const anchor = reset || item.y == null ? item.pinY : item.y;
-    item.y = Math.min(bottom, Math.max(top, anchor));
+    const floor = typeof bottom === "function" ? bottom(item) : bottom;
+    item.y = Math.min(floor, Math.max(top + (item.halfH || 9), anchor));
   }
   for (let iter = 0; iter < 18; iter++) {
     for (let i = 1; i < sorted.length; i++) {
-      const overlap = sorted[i - 1].y + step - sorted[i].y;
+      const need = pairGap(sorted[i - 1], sorted[i], gap);
+      const overlap = sorted[i - 1].y + need - sorted[i].y;
       if (overlap > 0.4) {
         sorted[i - 1].y -= overlap / 2;
         sorted[i].y += overlap / 2;
       }
     }
-    if (sorted[0].y < top) {
-      const shift = top - sorted[0].y;
+    if (sorted[0].y < top + (sorted[0].halfH || 9)) {
+      const shift = top + (sorted[0].halfH || 9) - sorted[0].y;
       for (const item of sorted) item.y += shift;
     }
     const last = sorted[sorted.length - 1];
-    if (last.y > bottom) {
-      const shift = last.y - bottom;
+    const lastFloor = typeof bottom === "function" ? bottom(last) : bottom;
+    if (last.y > lastFloor) {
+      const shift = last.y - lastFloor;
       for (const item of sorted) item.y -= shift;
     }
-    if (sorted[0].y < top) sorted[0].y = top;
+    if (sorted[0].y < top + (sorted[0].halfH || 9)) sorted[0].y = top + (sorted[0].halfH || 9);
     for (let i = 1; i < sorted.length; i++) {
-      if (sorted[i].y < sorted[i - 1].y + step) sorted[i].y = sorted[i - 1].y + step;
+      const need = pairGap(sorted[i - 1], sorted[i], gap);
+      if (sorted[i].y < sorted[i - 1].y + need) sorted[i].y = sorted[i - 1].y + need;
     }
-    if (sorted[sorted.length - 1].y > bottom) {
-      sorted[sorted.length - 1].y = bottom;
+    const end = sorted[sorted.length - 1];
+    const endFloor = typeof bottom === "function" ? bottom(end) : bottom;
+    if (end.y > endFloor) {
+      end.y = endFloor;
       for (let i = sorted.length - 2; i >= 0; i--) {
-        if (sorted[i].y > sorted[i + 1].y - step) sorted[i].y = sorted[i + 1].y - step;
+        const need = pairGap(sorted[i], sorted[i + 1], gap);
+        if (sorted[i].y > sorted[i + 1].y - need) sorted[i].y = sorted[i + 1].y - need;
       }
-      if (sorted[0].y < top) {
-        sorted[0].y = top;
-        for (let i = 1; i < sorted.length; i++) sorted[i].y = sorted[i - 1].y + step;
+      if (sorted[0].y < top + (sorted[0].halfH || 9)) {
+        sorted[0].y = top + (sorted[0].halfH || 9);
+        for (let i = 1; i < sorted.length; i++) {
+          const need = pairGap(sorted[i - 1], sorted[i], gap);
+          sorted[i].y = sorted[i - 1].y + need;
+        }
       }
     }
   }
@@ -294,10 +312,9 @@ function aimLeader(item) {
 }
 
 function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
-  const halfH = labelHalfHeight(view, elevationsOn);
-  const gap = halfH * 2 + (view.vw < 520 ? 14 : 16);
+  const gap = view.vw < 520 ? 16 : 18;
   const top = 12;
-  const bottom = view.vh - 62;
+  const bottomFor = (item) => zoomFloor(view, item.halfH || 9, item.side);
   const chosen = pinScreen.filter(({ pin, pos }) => {
     if (!pin.item.anchor) return false;
     if (pos.x < -8 || pos.y < -8 || pos.x > view.vw + 8 || pos.y > view.vh + 8) return false;
@@ -313,6 +330,7 @@ function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
       elev,
       pinX: pos.x,
       pinY: pos.y,
+      halfH: labelHalfHeight(view, Boolean(elev)),
       width: Math.max(labelWidth(name), elev ? labelWidth(elev) : 0),
       active: pin.state === "selected" || pin.state === "target",
       side: sideFor(pin),
@@ -320,41 +338,46 @@ function layoutCallouts(pinScreen, view, toScreen, elevationsOn = false) {
   }
   const out = [];
   for (const side of ["west", "east"]) {
-    const stacked = stackSide(sides[side], top, bottom, gap);
+    const stacked = stackSide(sides[side], top, bottomFor, gap);
     for (let pass = 0; pass < 8; pass++) {
       let blockedAny = false;
       for (const item of stacked) {
         placeLabel(item, side, view, toScreen);
-        clearPins(item, pinScreen, side, view, halfH);
+        clearPins(item, pinScreen, side, view, item.halfH);
       }
       for (const item of stacked) {
-        if (!pinScreen.some(({ pos }) => labelHitsPin(item, pos, halfH, PIN_CLEAR))) continue;
-        nudgeOffPins(item, pinScreen, halfH, top, bottom);
+        if (!pinScreen.some(({ pos }) => labelHitsPin(item, pos, item.halfH, PIN_CLEAR))) continue;
+        nudgeOffPins(item, pinScreen, item.halfH, top + item.halfH, bottomFor(item));
         blockedAny = true;
       }
       if (!blockedAny) break;
-      for (let i = stacked.length - 2; i >= 0; i--) {
-        if (stacked[i].y > stacked[i + 1].y - gap) stacked[i].y = stacked[i + 1].y - gap;
-      }
       for (let i = 1; i < stacked.length; i++) {
-        if (stacked[i].y < stacked[i - 1].y + gap) stacked[i].y = stacked[i - 1].y + gap;
-      }
-      if (stacked.length && stacked[stacked.length - 1].y > bottom) {
-        stacked[stacked.length - 1].y = bottom;
-        for (let i = stacked.length - 2; i >= 0; i--) {
-          if (stacked[i].y > stacked[i + 1].y - gap) stacked[i].y = stacked[i + 1].y - gap;
+        const need = pairGap(stacked[i - 1], stacked[i], gap);
+        const overlap = stacked[i - 1].y + need - stacked[i].y;
+        if (overlap > 0.4) {
+          stacked[i - 1].y -= overlap / 2;
+          stacked[i].y += overlap / 2;
         }
       }
-      if (stacked.length && stacked[0].y < top) {
-        const shift = top - stacked[0].y;
+      if (stacked.length && stacked[stacked.length - 1].y > bottomFor(stacked[stacked.length - 1])) {
+        const last = stacked[stacked.length - 1];
+        last.y = bottomFor(last);
+        for (let i = stacked.length - 2; i >= 0; i--) {
+          const need = pairGap(stacked[i], stacked[i + 1], gap);
+          if (stacked[i].y > stacked[i + 1].y - need) stacked[i].y = stacked[i + 1].y - need;
+        }
+      }
+      if (stacked.length && stacked[0].y < top + stacked[0].halfH) {
+        const shift = top + stacked[0].halfH - stacked[0].y;
         for (const item of stacked) item.y += shift;
       }
     }
     for (const item of stacked) {
       placeLabel(item, side, view, toScreen);
-      clearPins(item, pinScreen, side, view, halfH);
+      clearPins(item, pinScreen, side, view, item.halfH);
       if (side === "west") item.x = Math.max(item.width + 8, Math.min(item.x, view.vw - 8));
       else item.x = Math.max(8, Math.min(item.x, view.vw - 8 - item.width));
+      item.y = Math.min(bottomFor(item), Math.max(top + item.halfH, item.y));
       aimLeader(item);
       out.push(item);
     }
@@ -438,7 +461,9 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
       });
     const offsets = wilderness
       ? [[0, 0], [0, -14], [0, 14], [6, 0], [0, -24], [0, 24], [8, -12], [8, 12], [0, -32], [0, 32]]
-      : [[0, 0], [-24, 0], [24, 0], [0, -18], [0, 18], [-36, -8], [36, -8], [-36, 10], [36, 10], [0, -30], [0, 30], [-48, 0], [48, 0]];
+      : shape.item.id === "jezreel"
+        ? [[0, 0], [8, 0], [-8, 0], [0, -8], [12, -6], [-10, -6], [0, 6]]
+        : [[0, 0], [-24, 0], [24, 0], [0, -18], [0, 18], [-36, -8], [36, -8], [-36, 10], [36, 10], [0, -30], [0, 30], [-48, 0], [48, 0]];
     let x = pos.x;
     let y = pos.y;
     let best = null;
@@ -516,7 +541,7 @@ function layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) {
     let pos = toScreen(labelAt[0], labelAt[1]);
     if (peak.x < -20 || peak.y < -20 || peak.x > view.vw + 20 || peak.y > view.vh + 20) continue;
     const text = item.kind === "peak" ? `${item.name}  ${formatFeet(item.elevFt)}` : formatFeet(item.elevFt);
-    const width = Math.max(54, text.length * (view.vw < 520 ? 5.4 : 6.2) + 8);
+    const width = Math.max(item.kind === "peak" ? 78 : 54, text.length * (view.vw < 520 ? 6.1 : 6.4) + 10);
     const height = item.kind === "peak" ? 28 : 16;
     const offsets = item.kind === "water"
       ? [[0, 0], [0, 14], [0, -14], [16, 0], [-16, 0], [18, 12], [-18, 12]]
@@ -525,7 +550,8 @@ function layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) {
     for (const [dx, dy] of offsets) {
       const nx = pos.x + dx;
       const ny = pos.y + dy;
-      if (nx < width / 2 + 4 || nx > view.vw - width / 2 - 4 || ny < 12 || ny > view.vh - 16) continue;
+      const inset = view.vw < 520 ? 12 : 8;
+      if (nx < width / 2 + inset || nx > view.vw - width / 2 - inset || ny < 12 || ny > view.vh - 16) continue;
       const hitCallout = callouts.some((callout) => {
         const left = callout.side === "west" ? callout.x - callout.width : callout.x;
         const right = callout.side === "west" ? callout.x : callout.x + callout.width;
@@ -539,12 +565,13 @@ function layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) {
         break;
       }
     }
+    const inset = view.vw < 520 ? 12 : 8;
     marks.push({
       key: item.id,
       kind: item.kind,
       name: item.name,
       text: formatFeet(item.elevFt),
-      x: best.x,
+      x: Math.min(view.vw - width / 2 - inset, Math.max(width / 2 + inset, best.x)),
       y: best.y,
       peakX: peak.x,
       peakY: peak.y,
@@ -876,7 +903,7 @@ export default function MapView({
           const className = wilderness
             ? "region-label is-wilderness"
             : region
-              ? `region-label${label.emphasis ? " is-emphasis" : ""}${label.lines ? " is-stacked" : ""}`
+              ? `region-label${label.emphasis ? " is-emphasis" : ""}${label.lines ? " is-stacked" : ""}${label.item.id === "jezreel" ? " is-jezreel" : ""}`
               : label.emphasis ? "map-label is-emphasis" : "map-label";
           const text = wilderness ? "Wilderness" : (label.item.short || label.item.name);
           if (wilderness) {
