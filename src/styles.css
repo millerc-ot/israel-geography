@@ -166,7 +166,7 @@ img { max-width: 100%; }
 }
 .map-label { transform: translate(-50%, -50%); text-align: center; max-width: 9rem; white-space: normal; }
 .callout { transform: translate(0, -50%); }
-.callout.is-east { transform: translate(-100%, -50%); }
+.callout.is-west { transform: translate(-100%, -50%); }
 .callout.is-active, .map-label.is-emphasis { color: #fff8ea; background: rgba(12, 20, 26, 0.5); }
 .map-name { display: block; font-family: var(--serif); font-size: 0.76rem; line-height: 1.15; }
 .map-bib { display: block; color: var(--gold-2); font-size: 0.68rem; font-family: var(--serif); font-style: italic; }

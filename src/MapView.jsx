@@ -1,5 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VB_H, VB_W, pointAlong, projectNorm, unprojectNorm } from "./geo.js";
+import { waterGeometry } from "./data/waters.js";
+
+const COAST = waterGeometry.mediterranean
+  .filter(([lon]) => lon > 33.9)
+  .map(([lon, lat]) => ({ lon, lat }))
+  .sort((a, b) => b.lat - a.lat);
+
+function coastLonAt(lat) {
+  if (!COAST.length || lat > COAST[0].lat + 0.02 || lat < COAST[COAST.length - 1].lat - 0.01) return null;
+  if (lat >= COAST[0].lat) return COAST[0].lon;
+  for (let i = 1; i < COAST.length; i++) {
+    const a = COAST[i - 1];
+    const b = COAST[i];
+    if (lat <= a.lat && lat >= b.lat) {
+      const t = (a.lat - lat) / (a.lat - b.lat || 1);
+      return a.lon + (b.lon - a.lon) * t;
+    }
+  }
+  return COAST[COAST.length - 1].lon;
+}
 
 function computeFit(vw, vh) {
   const aspect = VB_W / VB_H;
@@ -77,8 +97,36 @@ function stackSide(items, top, bottom, gap) {
   return sorted;
 }
 
-function layoutCallouts(pinScreen, view, pins) {
-  const gap = view.vw < 520 ? 16 : 18;
+function latAtScreenY(view, sy) {
+  const ny = (sy - view.ty) / (view.fitH * view.z);
+  return unprojectNorm(0.5, ny)[1];
+}
+
+function shoreXAt(view, sy, toScreen) {
+  const lat = latAtScreenY(view, sy);
+  const lon = coastLonAt(lat);
+  if (lon == null) return null;
+  return toScreen(lon, lat).x;
+}
+
+function clearPins(item, pinScreen, side) {
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    const left = side === "west" ? item.x - item.width : item.x;
+    const right = side === "west" ? item.x : item.x + item.width;
+    for (const { pos } of pinScreen) {
+      if (Math.abs(pos.y - item.y) > 13) continue;
+      if (pos.x < left - 10 || pos.x > right + 10) continue;
+      if (side === "west") item.x = Math.min(item.x, pos.x - 12);
+      else item.x = Math.max(item.x, pos.x + 12);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+}
+
+function layoutCallouts(pinScreen, view, toScreen) {
+  const gap = view.vw < 520 ? 17 : 18;
   const top = 10;
   const bottom = view.vh - 58;
   const chosen = pinScreen.filter(({ pin, pos }) => {
@@ -104,14 +152,26 @@ function layoutCallouts(pinScreen, view, pins) {
     const stacked = stackSide(sides[side], top, bottom, gap);
     for (const item of stacked) {
       if (side === "west") {
-        item.x = 8;
-        const edge = 8 + item.width;
-        const elbow = Math.min(item.pinX - 8, edge + 14);
+        const lat = latAtScreenY(view, item.y);
+        const shore = shoreXAt(view, item.y, toScreen);
+        let right = item.pinX - 16;
+        if (shore != null && lat >= 31.28 && shore > 24) right = shore - 10;
+        right = Math.min(right, item.pinX - 12);
+        right = Math.max(right, item.width + 6);
+        right = Math.min(right, view.vw - 6);
+        item.x = right;
+        clearPins(item, pinScreen, "west");
+        item.x = Math.max(item.width + 6, Math.min(item.x, item.pinX - 12, view.vw - 6));
+        const edge = item.x;
+        const elbow = Math.min(item.pinX - 6, edge + 12);
         item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
       } else {
-        item.x = view.vw - 8;
-        const edge = view.vw - 8 - item.width;
-        const elbow = Math.max(item.pinX + 8, edge - 14);
+        item.x = item.pinX + 16;
+        clearPins(item, pinScreen, "east");
+        if (item.x + item.width > view.vw - 6) item.x = Math.max(item.pinX + 12, view.vw - 6 - item.width);
+        item.x = Math.max(6, item.x);
+        const edge = item.x;
+        const elbow = Math.max(item.pinX + 6, edge - 12);
         item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
       }
       out.push(item);
@@ -131,8 +191,11 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
     const blocked = () =>
       pinScreen.some(({ pos: pin }) => Math.hypot(pin.x - pos.x, pin.y - y) < 16) ||
       labels.some((other) => Math.abs(other.x - pos.x) < 70 && Math.abs(other.y - y) < 16) ||
-      callouts.some((callout) => Math.abs(callout.y - y) < 14 && callout.side === "west" && pos.x < 140) ||
-      callouts.some((callout) => Math.abs(callout.y - y) < 14 && callout.side === "east" && pos.x > view.vw - 140);
+      callouts.some((callout) => {
+        const left = callout.side === "west" ? callout.x - callout.width : callout.x;
+        const right = callout.side === "west" ? callout.x : callout.x + callout.width;
+        return Math.abs(callout.y - y) < 14 && pos.x > left - 8 && pos.x < right + 8;
+      });
     let guard = 0;
     while (blocked() && guard < 8) {
       y += 16;
@@ -350,7 +413,7 @@ export default function MapView({
     ? pins.map((pin) => ({ pin, pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]) }))
     : [];
 
-  const callouts = view ? layoutCallouts(pinScreen, view, pins) : [];
+  const callouts = view ? layoutCallouts(pinScreen, view, toScreen) : [];
   const shapeLabels = view ? layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) : [];
 
   let scalePx = 80;
@@ -453,7 +516,7 @@ export default function MapView({
         callouts.map((callout) => (
           <div
             key={callout.key}
-            className={`callout${callout.side === "east" ? " is-east" : ""}${callout.active ? " is-active" : ""}`}
+            className={`callout${callout.side === "west" ? " is-west" : ""}${callout.active ? " is-active" : ""}`}
             style={{ left: callout.x, top: callout.y }}
           >
             {callout.name}
