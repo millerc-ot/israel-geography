@@ -261,6 +261,7 @@ export default function App() {
                       index={lessonIndex}
                       moreSites={moreSites}
                       onMore={setMoreSites}
+                      onOpen={(id) => setSelectedId(id)}
                       onLayerNote={() => {}}
                     />
                   )
@@ -350,7 +351,10 @@ function buildModel({ view, step, quiz, selectedId, moreSites, topic, historyId,
     const hide = quiz.mode === "find" && quiz.phase === "ask";
     tap = hide;
     if (item && !hide) {
-      if (item.polygons || item.lines) shapes = paint([item], [item.id], [item.id]);
+      if (item.polygons || item.lines) {
+        const shown = item.id === "wilderness" ? { ...item, labelOnly: false } : item;
+        shapes = paint([shown], [item.id], [item.id]);
+      }
       if (item.point) pins = [{ item, state: "target", label: true }];
     }
     if (quiz.unitId === "elevations") shapes = [];
@@ -390,7 +394,7 @@ function buildModel({ view, step, quiz, selectedId, moreSites, topic, historyId,
     focusKey = photoPin.id;
   }
 
-  if (selectedId && view === "land" && byId[selectedId] && !pins.some((pin) => pin.item.id === selectedId)) {
+  if (selectedId && view === "land" && byId[selectedId] && byId[selectedId].unit !== "regions" && !pins.some((pin) => pin.item.id === selectedId)) {
     pins = [...pins, { item: byId[selectedId], state: "selected", label: true }];
   }
 
@@ -473,12 +477,17 @@ function Title({ onBegin, onQuiz }) {
   );
 }
 
-function LessonPanel({ step, index, moreSites, onMore }) {
+function LessonPanel({ step, index, moreSites, onMore, onOpen }) {
   return (
     <>
       <p className="kicker">{step.kicker} · {index + 1} of {lesson.length}</p>
       <h2>{step.title}</h2>
       {rich(step.body)}
+      {(step.labels || []).includes("wilderness") && (
+        <div className="row">
+          <button type="button" onClick={() => onOpen("wilderness")}>Wilderness of Judah</button>
+        </div>
+      )}
       {step.layers?.sites && (
         <div className="row">
           <button type="button" aria-pressed={moreSites} onClick={() => onMore(!moreSites)}>

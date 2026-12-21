@@ -5,6 +5,7 @@
  */
 
 import { frame } from "./data/frame.js";
+import { clipRing } from "./regionShape.js";
 
 const DEG = Math.PI / 180;
 export const LON_MIN = frame.lonMin;
@@ -93,8 +94,9 @@ export function distToRingKm(lon, lat, ring) {
 
 function polygonHit(item, lon, lat) {
   if (!item.polygons?.length) return false;
-  if (item.polygons.some((ring) => pointInRing(lon, lat, ring))) return true;
-  if (item.bufferKm) return item.polygons.some((ring) => distToRingKm(lon, lat, ring) <= item.bufferKm);
+  const rings = item.unit === "regions" ? item.polygons.map((ring) => clipRing(ring)) : item.polygons;
+  if (rings.some((ring) => pointInRing(lon, lat, ring))) return true;
+  if (item.bufferKm) return rings.some((ring) => distToRingKm(lon, lat, ring) <= item.bufferKm);
   return false;
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VB_H, VB_W, pointAlong, projectNorm, unprojectNorm } from "./geo.js";
 import { waterGeometry } from "./data/waters.js";
+import { eastLimit, landPath, regionPath } from "./regionShape.js";
 
 const COAST = waterGeometry.mediterranean
   .filter(([lon]) => lon > 33.9)
@@ -310,6 +311,30 @@ function layoutCallouts(pinScreen, view, toScreen) {
   return out;
 }
 
+function wildernessSafeHalf(item, stacked) {
+  if (item.id === "wilderness") return 22;
+  if (stacked) return 18;
+  return item.unit === "regions" ? 11 : 9;
+}
+
+function atlasLines(item) {
+  if (item.id === "upper-galilee") return ["Upper", "Galilee"];
+  if (item.id === "lower-galilee") return ["Lower", "Galilee"];
+  return null;
+}
+
+function atlasWidth(item, view) {
+  const name = item.short || item.name;
+  if (item.id === "wilderness") return Math.max(62, name.length * 6.4 + 8);
+  if (item.unit === "regions") {
+    const lines = atlasLines(item);
+    const text = lines ? lines.reduce((best, line) => (line.length > best.length ? line : best), "") : name;
+    const per = view.vw < 520 ? 8.2 : lines ? 13.4 : 16.4;
+    return Math.max(64, text.length * per + 8);
+  }
+  return Math.max(88, name.length * 7.2 + 14);
+}
+
 function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
   const labels = [];
   for (const shape of shapes) {
@@ -317,25 +342,85 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
     const at = shape.item.labelAt || shape.item.anchor;
     if (!at) continue;
     const pos = toScreen(at[0], at[1]);
-    let y = pos.y;
-    const blocked = () =>
-      pinScreen.some(({ pos: pin }) => Math.hypot(pin.x - pos.x, pin.y - y) < 16) ||
-      labels.some((other) => Math.abs(other.x - pos.x) < 70 && Math.abs(other.y - y) < 16) ||
+    if (pos.x < -36 || pos.y < -28 || pos.x > view.vw + 36 || pos.y > view.vh + 28) continue;
+    const width = atlasWidth(shape.item, view);
+    const stacked = Boolean(atlasLines(shape.item));
+    const halfH = wildernessSafeHalf(shape.item, stacked);
+    const wilderness = shape.item.id === "wilderness";
+    const blockedAt = (x, y) =>
+      pinScreen.some(({ pos: pin }) => pin.x > x - width / 2 - 10 && pin.x < x + width / 2 + 10 && pin.y > y - halfH - 10 && pin.y < y + halfH + 10) ||
+      labels.some((other) => Math.abs(other.x - x) < (other.width + width) / 2 + 4 && Math.abs(other.y - y) < (other.halfH || 11) + halfH + 2) ||
       callouts.some((callout) => {
         const left = callout.side === "west" ? callout.x - callout.width : callout.x;
         const right = callout.side === "west" ? callout.x : callout.x + callout.width;
-        return Math.abs(callout.y - y) < 14 && pos.x > left - 8 && pos.x < right + 8;
+        return Math.abs(callout.y - y) < 16 && x + width / 2 > left - 6 && x - width / 2 < right + 6;
       });
-    let guard = 0;
-    while (blocked() && guard < 8) {
-      y += 16;
-      guard += 1;
+    const offsets = wilderness
+      ? [[0, 0], [0, -14], [0, 14], [6, 0], [0, -24], [0, 24], [8, -12], [8, 12], [0, -32], [0, 32]]
+      : [[0, 0], [-24, 0], [24, 0], [0, -18], [0, 18], [-36, -8], [36, -8], [-36, 10], [36, 10], [0, -30], [0, 30], [-48, 0], [48, 0]];
+    let x = pos.x;
+    let y = pos.y;
+    let best = null;
+    const onLand = (nx, ny) => {
+      if (shape.item.unit !== "regions") return nx;
+      const lat = latAtScreenY(view, ny);
+      const shore = shoreXAt(view, ny, toScreen);
+      const rift = toScreen(eastLimit(lat), lat).x;
+      const half = width / 2;
+      let x = nx;
+      if (shore != null) x = Math.max(x, shore + half + 6);
+      x = Math.min(x, rift - half - (wilderness ? 4 : 8));
+      if (wilderness) {
+        const slope = toScreen(35.33, lat).x;
+        x = Math.max(x, Math.min(slope, rift - half - 4));
+        x = Math.min(x, rift - half - 4);
+      }
+      if (shore != null && x - half < shore + 4) x = Math.min(rift - half - 6, shore + half + 4);
+      return x;
+    };
+    for (const [dx, dy] of offsets) {
+      const ny = pos.y + dy;
+      const nx = onLand(pos.x + dx, ny);
+      if (nx < width / 2 + 4 || nx > view.vw - width / 2 - 4 || ny < 14 || ny > view.vh - 16) continue;
+      if (!blockedAt(nx, ny)) {
+        x = nx;
+        y = ny;
+        best = { clear: true };
+        break;
+      }
+      const gap = Math.min(...pinScreen.map(({ pos: pin }) => Math.hypot(pin.x - nx, pin.y - ny)), 999);
+      const crowd = labels.some((other) => Math.abs(other.x - nx) < (other.width + width) / 2 + 4 && Math.abs(other.y - ny) < (other.halfH || 11) + halfH + 2) ? 0 : 40;
+      const score = crowd + gap;
+      if (!best || score > best.score) best = { clear: false, score, x: nx, y: ny };
     }
+    if (best && !best.clear) {
+      x = best.x;
+      y = best.y;
+    }
+    x = onLand(x, y);
+    if (labels.some((other) => Math.abs(other.x - x) < (other.width + width) / 2 + 4 && Math.abs(other.y - y) < (other.halfH || 11) + halfH + 2)) {
+      for (const dy of [18, -18, 28, -28, 40, -40]) {
+        const ny = y + dy;
+        const nx = onLand(x, ny);
+        if (ny < 16 || ny > view.vh - 18) continue;
+        if (!labels.some((other) => Math.abs(other.x - nx) < (other.width + width) / 2 + 4 && Math.abs(other.y - ny) < (other.halfH || 11) + halfH + 2)) {
+          x = nx;
+          y = ny;
+          break;
+        }
+      }
+    }
+    x = Math.min(view.vw - width / 2 - 6, Math.max(width / 2 + 6, x));
+    y = Math.min(view.vh - 18, Math.max(16, y));
+    x = onLand(x, y);
     labels.push({
       key: shape.item.id,
       item: shape.item,
-      x: pos.x,
+      x,
       y,
+      width,
+      halfH,
+      lines: atlasLines(shape.item),
       emphasis: shape.role === "emphasis",
     });
   }
@@ -560,9 +645,21 @@ export default function MapView({
   const drawShape = (shape, keyPrefix) => {
     const item = shape.item;
     const opacity = shape.role === "ghost" ? 0.28 : shape.role === "dim" ? 0.45 : 1;
+    const regionWash = item.unit === "regions" && !item.labelOnly;
     return (
       <g key={`${keyPrefix}-${item.id}`} className="fade-in" opacity={opacity}>
         {item.polygons?.map((ring, index) => (
+          regionWash ? (
+            <path
+              key={index}
+              d={regionPath(ring)}
+              fill={item.fill || "rgba(255,255,255,0.2)"}
+              stroke="none"
+              clipPath="url(#cisjordan-land)"
+              filter="url(#region-feather)"
+              opacity={shape.role === "emphasis" ? 1 : 0.94}
+            />
+          ) : item.labelOnly ? null : (
           <path
             key={index}
             d={ringPath(ring, true)}
@@ -571,6 +668,7 @@ export default function MapView({
             strokeWidth={px(shape.role === "emphasis" ? 2.6 : 1.2)}
             strokeLinejoin="round"
           />
+          )
         ))}
         {item.lines?.map((line, index) => {
           const width = item.prominent ? (shape.role === "emphasis" ? 7 : 5) : shape.role === "emphasis" ? 4.5 : 3;
@@ -610,6 +708,14 @@ export default function MapView({
             draggable="false"
           />
           <svg className="map-svg" viewBox={`0 0 ${VB_W} ${VB_H}`} preserveAspectRatio="none">
+            <defs>
+              <clipPath id="cisjordan-land">
+                <path d={landPath()} />
+              </clipPath>
+              <filter id="region-feather" x="-12%" y="-12%" width="124%" height="124%">
+                <feGaussianBlur stdDeviation="5.5" />
+              </filter>
+            </defs>
             {waters.map((shape) => drawShape(shape, "w"))}
             {shapes.map((shape) => drawShape(shape, "s"))}
             {journey?.line && (
@@ -635,12 +741,36 @@ export default function MapView({
       )}
 
       {view &&
-        shapeLabels.map((label) => (
-          <div key={label.key} className={label.emphasis ? "map-label is-emphasis" : "map-label"} style={{ left: label.x, top: label.y }}>
-            <span className="map-name">{label.item.short || label.item.name}</span>
-            {label.item.biblical && <span className="map-bib">{label.item.biblical}</span>}
-          </div>
-        ))}
+        shapeLabels.map((label) => {
+          const region = label.item.unit === "regions";
+          const wilderness = label.item.id === "wilderness";
+          const className = wilderness
+            ? "region-label is-wilderness"
+            : region
+              ? `region-label${label.emphasis ? " is-emphasis" : ""}${label.lines ? " is-stacked" : ""}`
+              : label.emphasis ? "map-label is-emphasis" : "map-label";
+          const text = wilderness ? "Wilderness" : (label.item.short || label.item.name);
+          if (wilderness) {
+            return (
+              <button
+                key={label.key}
+                type="button"
+                className={className}
+                style={{ left: label.x, top: label.y }}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => onPin?.(label.item.id)}
+              >
+                {text}
+              </button>
+            );
+          }
+          return (
+            <div key={label.key} className={className} style={{ left: label.x, top: label.y }}>
+              {label.lines ? label.lines.map((line) => <span key={line}>{line}</span>) : region ? text : <span className="map-name">{text}</span>}
+              {!region && label.item.biblical && <span className="map-bib">{label.item.biblical}</span>}
+            </div>
+          );
+        })}
 
       {view &&
         callouts.map((callout) => (
