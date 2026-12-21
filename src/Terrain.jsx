@@ -159,7 +159,9 @@ export default function Terrain() {
         );
         cam.lookAt(0, 0.02, 0);
         if (labelTick++ % 4 === 0) {
-          const placed = LABELS.map(([name, lon, lat]) => {
+          const wide = (s.pointer?.dist || 1.85) > 2.15;
+          const major = new Set(["Hermon", "Galilee", "Jerusalem", "Dead Sea", "Negev"]);
+          const raw = LABELS.filter(([name]) => !wide || major.has(name)).map(([name, lon, lat]) => {
             const x = (lon - s.grid.lonMin) / (s.grid.lonMax - s.grid.lonMin) - 0.5;
             const yn = (s.mTop - mercator(lat)) / (s.mTop - s.mBot);
             const z = (yn - 0.5) * s.planeH;
@@ -168,11 +170,26 @@ export default function Terrain() {
             const v = new THREE.Vector3(x, y, z).project(cam);
             return {
               name,
-              x: (v.x * 0.5 + 0.5) * host.clientWidth,
-              y: (-v.y * 0.5 + 0.5) * host.clientHeight,
+              pinX: (v.x * 0.5 + 0.5) * host.clientWidth,
+              pinY: (-v.y * 0.5 + 0.5) * host.clientHeight,
               on: v.z < 1,
             };
-          });
+          }).filter((label) => label.on);
+          raw.sort((a, b) => a.pinY - b.pinY);
+          const placed = [];
+          for (const label of raw) {
+            const side = label.pinX < host.clientWidth * 0.55 ? -1 : 1;
+            let x = label.pinX + side * 46;
+            let y = label.pinY - 6;
+            let guard = 0;
+            while (placed.some((other) => Math.abs(other.x - x) < 86 && Math.abs(other.y - y) < 18) && guard < 10) {
+              y -= 18;
+              guard += 1;
+            }
+            x = Math.max(36, Math.min(host.clientWidth - 36, x));
+            y = Math.max(14, y);
+            placed.push({ ...label, x, y });
+          }
           setLabelPos(placed);
         }
       }
@@ -218,13 +235,19 @@ export default function Terrain() {
   return (
     <div className="terrain-wrap">
       <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
-      {labelPos.map((label) =>
-        label.on ? (
-          <div key={label.name} className="terrain-label" style={{ left: label.x, top: label.y }}>
-            {label.name}
-          </div>
-        ) : null,
-      )}
+      <svg className="leaders" aria-hidden="true">
+        {labelPos.map((label) => (
+          <line key={label.name} x1={label.pinX} y1={label.pinY} x2={label.x} y2={label.y} />
+        ))}
+      </svg>
+      {labelPos.map((label) => (
+        <span key={`d-${label.name}`} className="terrain-dot" style={{ left: label.pinX, top: label.pinY }} />
+      ))}
+      {labelPos.map((label) => (
+        <div key={label.name} className="terrain-label" style={{ left: label.x, top: label.y }}>
+          {label.name}
+        </div>
+      ))}
       <div className="terrain-hud">
         <label>
           Height

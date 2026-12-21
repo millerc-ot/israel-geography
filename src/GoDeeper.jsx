@@ -131,29 +131,35 @@ export function JerusalemStage({ era, onEra }) {
         <path d="M40 300 C80 340 90 420 160 470 C230 500 300 490 340 500" fill="none" stroke="#a88868" strokeWidth="22" strokeLinecap="round" />
         <path d="M150 80 C155 180 145 300 170 420" fill="none" stroke="#c4a57c" strokeWidth="16" strokeLinecap="round" />
         <path d="M300 80 C330 160 310 240 340 320 C360 390 330 450 350 500" fill="#8a9a6a" opacity="0.35" />
-        <text x="318" y="200" fill="#243024" fontSize="13" fontFamily="Georgia, serif">Mount of Olives</text>
+        <line x1="300" y1="230" x2="318" y2="168" stroke="#3a2a1c" strokeWidth="0.8" />
+        <text x="292" y="162" fill="#243024" fontSize="13" fontFamily="Georgia, serif">Mount of Olives</text>
         <text x="24" y="28" fill="#3a2a1c" fontSize="13" fontFamily="Georgia, serif">N</text>
         <polygon points="20,40 28,18 36,40" fill="#3a2a1c" />
 
         <path d="M198 268 L236 286 L240 352 L206 372 L184 330 L190 286 Z" fill="#f3e6cc" stroke="#4a372c" strokeWidth="3" />
-        <text x="188" y="250" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">City of David</text>
-        <circle cx="232" cy="318" r="5" fill="#5f9eb4" />
-        <text x="240" y="322" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Gihon</text>
+        <line x1="210" y1="300" x2="118" y2="248" stroke="#3a2a1c" strokeWidth="0.8" />
+        <text x="28" y="244" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">City of David</text>
+        <circle cx="232" cy="318" r="3.5" fill="#5f9eb4" />
+        <line x1="236" y1="318" x2="300" y2="318" stroke="#1c3c48" strokeWidth="0.8" />
+        <text x="304" y="322" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Gihon</text>
 
         {showSolomon && (
           <g>
             <rect x="186" y="196" width="58" height="64" fill="#f7efe0" stroke="#4a372c" strokeWidth="3" />
-            <text x="188" y="188" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Temple</text>
+            <line x1="215" y1="196" x2="215" y2="150" stroke="#3a2a1c" strokeWidth="0.8" />
+            <text x="188" y="144" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Temple</text>
           </g>
         )}
         {showHezekiah && (
           <g>
             <path d="M70 188 L176 176 L184 250 L178 348 L96 366 L58 270 Z" fill="#f6edd9" stroke="#4a372c" strokeWidth="4" />
-            <text x="78" y="250" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Western hill</text>
-            <text x="62" y="210" fill="#4a372c" fontSize="11" fontFamily="Georgia, serif">Broad Wall</text>
+            <line x1="110" y1="270" x2="48" y2="200" stroke="#3a2a1c" strokeWidth="0.8" />
+            <text x="16" y="194" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Western hill</text>
+            <text x="16" y="176" fill="#4a372c" fontSize="11" fontFamily="Georgia, serif">Broad Wall</text>
             <path d="M232 318 C220 340 210 350 198 362" fill="none" stroke="#5f9eb4" strokeWidth="3" />
-            <circle cx="198" cy="366" r="5" fill="#5f9eb4" />
-            <text x="150" y="392" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Siloam</text>
+            <circle cx="198" cy="366" r="3.5" fill="#5f9eb4" />
+            <line x1="198" y1="370" x2="198" y2="404" stroke="#1c3c48" strokeWidth="0.8" />
+            <text x="168" y="418" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Siloam</text>
           </g>
         )}
         {showHerod && (
@@ -161,11 +167,15 @@ export function JerusalemStage({ era, onEra }) {
             <path d="M64 170 L250 150 L246 360 L90 378 L48 250 Z" fill="#f8f1e4" stroke="#4a372c" strokeWidth="3" opacity="0.95" />
             <rect x="168" y="148" width="96" height="128" fill="#fffaf2" stroke="#4a372c" strokeWidth="4" />
             <rect x="156" y="132" width="32" height="28" fill="#efe2c8" stroke="#4a372c" strokeWidth="3" />
-            <text x="176" y="210" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Temple Mount</text>
-            <text x="148" y="126" fill="#2a2118" fontSize="11" fontFamily="Georgia, serif">Antonia</text>
-            <text x="78" y="230" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Upper City</text>
-            <circle cx="200" cy="368" r="5" fill="#5f9eb4" />
-            <text x="208" y="386" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Siloam</text>
+            <line x1="216" y1="180" x2="300" y2="120" stroke="#3a2a1c" strokeWidth="0.8" />
+            <text x="304" y="116" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Temple Mount</text>
+            <line x1="172" y1="146" x2="120" y2="108" stroke="#3a2a1c" strokeWidth="0.8" />
+            <text x="78" y="104" fill="#2a2118" fontSize="11" fontFamily="Georgia, serif">Antonia</text>
+            <line x1="110" y1="250" x2="48" y2="200" stroke="#3a2a1c" strokeWidth="0.8" />
+            <text x="16" y="194" fill="#2a2118" fontSize="13" fontFamily="Georgia, serif">Upper City</text>
+            <circle cx="200" cy="368" r="3.5" fill="#5f9eb4" />
+            <line x1="204" y1="368" x2="250" y2="400" stroke="#1c3c48" strokeWidth="0.8" />
+            <text x="254" y="404" fill="#1c3c48" fontSize="12" fontFamily="Georgia, serif">Siloam</text>
           </g>
         )}
         <text x="250" y="500" fill="#5a4632" fontSize="12" fontFamily="Georgia, serif">Kidron</text>
@@ -224,9 +234,9 @@ export function ExileStage() {
         <path d="M40 40 C90 80 70 160 100 220 C120 280 80 340 90 400 L20 400 L20 40 Z" fill="#1d4e66" />
         <text x="28" y="200" fill="#d5e6ee" fontSize="13" fontFamily="Georgia, serif">Great Sea</text>
         <rect x="150" y="150" width="70" height="78" rx="8" fill="rgba(90,150,170,0.85)" />
-        <text x="158" y="194" fill="#f4f0e6" fontSize="14" fontFamily="Georgia, serif">Israel</text>
+        <text x="158" y="142" fill="#f4f0e6" fontSize="14" fontFamily="Georgia, serif">Israel</text>
         <rect x="150" y="236" width="70" height="70" rx="8" fill="rgba(176,96,72,0.9)" />
-        <text x="158" y="276" fill="#f4f0e6" fontSize="14" fontFamily="Georgia, serif">Judah</text>
+        <text x="158" y="228" fill="#f4f0e6" fontSize="14" fontFamily="Georgia, serif">Judah</text>
         <rect x="430" y="46" width="150" height="70" rx="10" fill="#245868" />
         <text x="448" y="76" fill="#f4f0e6" fontSize="16" fontFamily="Georgia, serif">Assyria</text>
         <text x="448" y="98" fill="#f3ddb6" fontSize="13" fontFamily="Georgia, serif">Nineveh</text>

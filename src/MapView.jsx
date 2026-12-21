@@ -36,6 +36,119 @@ function ringPath(ring, close) {
   return close ? `${d} Z` : d;
 }
 
+const MAJOR = new Set(["dan", "capernaum", "megiddo", "jerusalem", "jericho", "hebron", "beersheba", "gaza", "nazareth", "bethlehem"]);
+
+function wantsLabel(pin, z) {
+  if (pin.state === "selected" || pin.state === "target") return true;
+  if (pin.label) return true;
+  if (z >= 2.45) return true;
+  if (z >= 1.55 && (pin.item.rank === 1 || pin.item.quiz)) return true;
+  if (z < 1.2 && MAJOR.has(pin.item.id) && pin.item.rank === 1) return false;
+  return false;
+}
+
+function labelWidth(name) {
+  return Math.min(128, Math.max(48, name.length * 6.6 + 12));
+}
+
+function sideFor(pin) {
+  const lon = pin.item.anchor?.[0] ?? pin.item.point?.[0] ?? 35;
+  return lon >= 35.42 ? "east" : "west";
+}
+
+function stackSide(items, top, bottom, gap) {
+  const sorted = items.slice().sort((a, b) => a.pinY - b.pinY || a.name.localeCompare(b.name));
+  let cursor = top;
+  for (const item of sorted) {
+    item.y = Math.max(item.pinY, cursor);
+    cursor = item.y + gap;
+  }
+  const overflow = sorted.length ? sorted[sorted.length - 1].y - (bottom - gap) : 0;
+  if (overflow > 0) {
+    for (const item of sorted) item.y -= overflow;
+    if (sorted[0].y < top) {
+      let y = top;
+      for (const item of sorted) {
+        item.y = y;
+        y += gap;
+      }
+    }
+  }
+  return sorted;
+}
+
+function layoutCallouts(pinScreen, view, pins) {
+  const gap = view.vw < 520 ? 16 : 18;
+  const top = 10;
+  const bottom = view.vh - 58;
+  const chosen = pinScreen.filter(({ pin, pos }) => {
+    if (!pin.item.anchor) return false;
+    if (pos.x < -8 || pos.y < -8 || pos.x > view.vw + 8 || pos.y > view.vh + 8) return false;
+    return wantsLabel(pin, view.z);
+  });
+  const sides = { west: [], east: [] };
+  for (const { pin, pos } of chosen) {
+    const name = pin.item.short || pin.item.name;
+    sides[sideFor(pin)].push({
+      key: pin.item.id,
+      name,
+      pinX: pos.x,
+      pinY: pos.y,
+      width: labelWidth(name),
+      active: pin.state === "selected" || pin.state === "target",
+      side: sideFor(pin),
+    });
+  }
+  const out = [];
+  for (const side of ["west", "east"]) {
+    const stacked = stackSide(sides[side], top, bottom, gap);
+    for (const item of stacked) {
+      if (side === "west") {
+        item.x = 8;
+        const edge = 8 + item.width;
+        const elbow = Math.min(item.pinX - 8, edge + 14);
+        item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
+      } else {
+        item.x = view.vw - 8;
+        const edge = view.vw - 8 - item.width;
+        const elbow = Math.max(item.pinX + 8, edge - 14);
+        item.points = `${item.pinX},${item.pinY} ${elbow},${item.pinY} ${elbow},${item.y} ${edge},${item.y}`;
+      }
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
+  const labels = [];
+  for (const shape of shapes) {
+    if (!shape.labeled) continue;
+    const at = shape.item.labelAt || shape.item.anchor;
+    if (!at) continue;
+    const pos = toScreen(at[0], at[1]);
+    let y = pos.y;
+    const blocked = () =>
+      pinScreen.some(({ pos: pin }) => Math.hypot(pin.x - pos.x, pin.y - y) < 16) ||
+      labels.some((other) => Math.abs(other.x - pos.x) < 70 && Math.abs(other.y - y) < 16) ||
+      callouts.some((callout) => Math.abs(callout.y - y) < 14 && callout.side === "west" && pos.x < 140) ||
+      callouts.some((callout) => Math.abs(callout.y - y) < 14 && callout.side === "east" && pos.x > view.vw - 140);
+    let guard = 0;
+    while (blocked() && guard < 8) {
+      y += 16;
+      guard += 1;
+    }
+    labels.push({
+      key: shape.item.id,
+      item: shape.item,
+      x: pos.x,
+      y,
+      emphasis: shape.role === "emphasis",
+    });
+  }
+  return labels;
+}
+
 export default function MapView({
   shapes = [],
   waters = [],
@@ -198,7 +311,20 @@ export default function MapView({
   };
 
   const finishTap = (sx, sy) => {
-    if (!tapEnabled || !onTap || !viewRef.current) return;
+    if (!viewRef.current) return;
+    if (!tapEnabled) {
+      if (!onPin) return;
+      let best = null;
+      for (const pin of pins) {
+        if (!pin.item.anchor) continue;
+        const pos = toScreen(pin.item.anchor[0], pin.item.anchor[1]);
+        const d = Math.hypot(pos.x - sx, pos.y - sy);
+        if (d <= 28 && (!best || d < best.d)) best = { id: pin.item.id, d };
+      }
+      if (best) onPin(best.id);
+      return;
+    }
+    if (!onTap) return;
     const v = viewRef.current;
     const nx = (sx - v.tx) / (v.fitW * v.z);
     const ny = (sy - v.ty) / (v.fitH * v.z);
@@ -220,39 +346,12 @@ export default function MapView({
   const res = hiRes ? "1600" : "900";
   const px = (n) => (view ? (n * VB_W) / (view.fitW * view.z) : n);
 
-  const labels = [];
-  if (view) {
-    const near = 54;
-    const consider = (entry) => {
-      const crowded = labels.findIndex(
-        (other) => Math.abs(other.pos.x - entry.pos.x) < near && Math.abs(other.pos.y - entry.pos.y) < near * 0.7,
-      );
-      if (crowded >= 0 && !entry.emphasis) return;
-      if (crowded >= 0 && entry.emphasis && !labels[crowded].emphasis) labels.splice(crowded, 1);
-      else if (crowded >= 0) return;
-      labels.push(entry);
-    };
-    for (const shape of shapes) {
-      if (!shape.labeled) continue;
-      const at = shape.item.labelAt || shape.item.anchor;
-      if (!at) continue;
-      consider({
-        key: shape.item.id,
-        item: shape.item,
-        pos: toScreen(at[0], at[1]),
-        emphasis: shape.role === "emphasis",
-      });
-    }
-    for (const pin of pins) {
-      if (!pin.label) continue;
-      consider({
-        key: `p-${pin.item.id}`,
-        item: pin.item,
-        pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]),
-        emphasis: true,
-      });
-    }
-  }
+  const pinScreen = view
+    ? pins.map((pin) => ({ pin, pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]) }))
+    : [];
+
+  const callouts = view ? layoutCallouts(pinScreen, view, pins) : [];
+  const shapeLabels = view ? layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) : [];
 
   let scalePx = 80;
   if (view) {
@@ -334,31 +433,57 @@ export default function MapView({
         </div>
       )}
 
+      {view && (
+        <svg className="leaders" aria-hidden="true">
+          {callouts.map((callout) => (
+            <polyline key={callout.key} points={callout.points} />
+          ))}
+        </svg>
+      )}
+
       {view &&
-        labels.map((label) => (
-          <div key={label.key} className={label.emphasis ? "map-label is-emphasis" : "map-label"} style={{ left: label.pos.x, top: label.pos.y }}>
+        shapeLabels.map((label) => (
+          <div key={label.key} className={label.emphasis ? "map-label is-emphasis" : "map-label"} style={{ left: label.x, top: label.y }}>
             <span className="map-name">{label.item.short || label.item.name}</span>
             {label.item.biblical && <span className="map-bib">{label.item.biblical}</span>}
           </div>
         ))}
 
       {view &&
-        pins.map((pin) => {
-          const pos = toScreen(pin.item.anchor[0], pin.item.anchor[1]);
-          return (
-            <button
-              key={pin.item.id}
-              type="button"
-              className={`pin pin-${pin.state || "idle"}`}
-              style={{ left: pos.x, top: pos.y }}
-              aria-label={pin.item.name}
-              aria-pressed={pin.state === "selected"}
-              onClick={() => onPin?.(pin.item.id)}
-            >
-              <span className="pin-dot" />
-            </button>
-          );
-        })}
+        callouts.map((callout) => (
+          <div
+            key={callout.key}
+            className={`callout${callout.side === "east" ? " is-east" : ""}${callout.active ? " is-active" : ""}`}
+            style={{ left: callout.x, top: callout.y }}
+          >
+            {callout.name}
+          </div>
+        ))}
+
+      {view &&
+        pinScreen.map(({ pin, pos }) => (
+          <button
+            key={pin.item.id}
+            type="button"
+            className={`pin pin-${pin.state || "idle"}`}
+            style={{ left: pos.x, top: pos.y }}
+            aria-label={pin.item.name}
+            aria-pressed={pin.state === "selected"}
+            onClick={(event) => {
+              const rect = vpRef.current.getBoundingClientRect();
+              const sx = event.clientX - rect.left;
+              const sy = event.clientY - rect.top;
+              let best = null;
+              for (const other of pinScreen) {
+                const d = Math.hypot(other.pos.x - sx, other.pos.y - sy);
+                if (d <= 28 && (!best || d < best.d)) best = { id: other.pin.item.id, d };
+              }
+              onPin?.(best ? best.id : pin.item.id);
+            }}
+          >
+            <span className="pin-dot" />
+          </button>
+        ))}
 
       {walker && <div className="walker" style={{ left: walker.x, top: walker.y }} />}
 
