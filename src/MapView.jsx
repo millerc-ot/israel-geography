@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VB_H, VB_W, pointAlong, projectNorm, unprojectNorm } from "./geo.js";
-import { elevations } from "./data/content.js";
 import { waterGeometry } from "./data/waters.js";
+import { layoutDistances, layoutElevationBoxes, leaderEnd } from "./measure.js";
 import { eastLimit, landPath, regionPath } from "./regionShape.js";
 
 const COAST = waterGeometry.mediterranean
@@ -533,52 +533,37 @@ function layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) {
   return labels;
 }
 
-function layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) {
-  const marks = [];
-  for (const item of elevations) {
-    const peak = toScreen(item.at[0], item.at[1]);
-    const labelAt = item.labelAt || item.at;
-    let pos = toScreen(labelAt[0], labelAt[1]);
-    if (peak.x < -20 || peak.y < -20 || peak.x > view.vw + 20 || peak.y > view.vh + 20) continue;
-    const text = item.kind === "peak" ? `${item.name}  ${formatFeet(item.elevFt)}` : formatFeet(item.elevFt);
-    const width = Math.max(item.kind === "peak" ? 78 : 54, text.length * (view.vw < 520 ? 6.1 : 6.4) + 10);
-    const height = item.kind === "peak" ? 28 : 16;
-    const offsets = item.kind === "water"
-      ? [[0, 0], [0, 14], [0, -14], [16, 0], [-16, 0], [18, 12], [-18, 12]]
-      : [[0, 0], [10, -8], [10, 8], [0, -16], [0, 16]];
-    let best = pos;
-    for (const [dx, dy] of offsets) {
-      const nx = pos.x + dx;
-      const ny = pos.y + dy;
-      const inset = view.vw < 520 ? 12 : 8;
-      if (nx < width / 2 + inset || nx > view.vw - width / 2 - inset || ny < 12 || ny > view.vh - 16) continue;
-      const hitCallout = callouts.some((callout) => {
-        const left = callout.side === "west" ? callout.x - callout.width : callout.x;
-        const right = callout.side === "west" ? callout.x : callout.x + callout.width;
-        return ny > callout.y - 18 && ny < callout.y + 18 && nx + width / 2 > left - 4 && nx - width / 2 < right + 4;
-      });
-      const hitLabel = shapeLabels.some((label) => Math.abs(label.x - nx) < (label.width + width) / 2 + 4 && Math.abs(label.y - ny) < (label.halfH || 12) + height / 2);
-      const hitPin = pinScreen.some(({ pos: pin }) => Math.hypot(pin.x - nx, pin.y - ny) < 16);
-      const hitMark = marks.some((mark) => Math.abs(mark.x - nx) < (mark.width + width) / 2 + 4 && Math.abs(mark.y - ny) < 16);
-      if (!hitCallout && !hitLabel && !hitPin && !hitMark) {
-        best = { x: nx, y: ny };
-        break;
-      }
-    }
-    const inset = view.vw < 520 ? 12 : 8;
-    marks.push({
-      key: item.id,
-      kind: item.kind,
-      name: item.name,
-      text: formatFeet(item.elevFt),
-      x: Math.min(view.vw - width / 2 - inset, Math.max(width / 2 + inset, best.x)),
-      y: best.y,
-      peakX: peak.x,
-      peakY: peak.y,
-      width,
-    });
-  }
-  return marks;
+function arrowHead(x, y, ux, uy) {
+  const px = -uy;
+  const py = ux;
+  const tipX = x;
+  const tipY = y;
+  const baseX = x - ux * 8;
+  const baseY = y - uy * 8;
+  return `${tipX},${tipY} ${baseX + px * 3.6},${baseY + py * 3.6} ${baseX - px * 3.6},${baseY - py * 3.6}`;
+}
+
+function DoubleArrow({ x1, y1, x2, y2 }) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  return (
+    <g>
+      <line
+        x1={x1 + ux * 7}
+        y1={y1 + uy * 7}
+        x2={x2 - ux * 7}
+        y2={y2 - uy * 7}
+        stroke="#ffffff"
+        strokeWidth="1.85"
+        strokeLinecap="butt"
+      />
+      <polygon points={arrowHead(x1, y1, -ux, -uy)} fill="#ffffff" />
+      <polygon points={arrowHead(x2, y2, ux, uy)} fill="#ffffff" />
+    </g>
+  );
 }
 
 export default function MapView({
@@ -588,6 +573,10 @@ export default function MapView({
   hiRes,
   tapEnabled,
   elevations: elevationsOn = false,
+  distances: distancesOn = false,
+  showMeasures = false,
+  onToggleElevations,
+  onToggleDistances,
   onTap,
   onPin,
   focus,
@@ -783,9 +772,11 @@ export default function MapView({
     ? pins.map((pin) => ({ pin, pos: toScreen(pin.item.anchor[0], pin.item.anchor[1]) }))
     : [];
 
-  const callouts = view ? layoutCallouts(pinScreen, view, toScreen, elevationsOn) : [];
+  const callouts = view ? layoutCallouts(pinScreen, view, toScreen, false) : [];
   const shapeLabels = view ? layoutShapeLabels(shapes, pinScreen, callouts, view, toScreen) : [];
-  const elevMarks = view && elevationsOn ? layoutElevations(view, toScreen, callouts, shapeLabels, pinScreen) : [];
+  const distanceLayer = view && distancesOn ? layoutDistances(view, toScreen, coastLonAt) : null;
+  const elevBoxes = view && elevationsOn ? layoutElevationBoxes(view, toScreen, distanceLayer?.labels || [], distancesOn) : [];
+  const measuring = elevationsOn || distancesOn;
 
   let scalePx = 80;
   if (view) {
@@ -842,7 +833,7 @@ export default function MapView({
 
   return (
     <div
-      className="map-vp"
+      className={`map-vp${measuring ? " is-measuring" : ""}`}
       ref={vpRef}
       tabIndex={0}
       role="application"
@@ -886,6 +877,76 @@ export default function MapView({
             )}
           </svg>
         </div>
+      )}
+
+      {view && measuring && <div className="map-veil" aria-hidden="true" />}
+
+      {view && showMeasures && (
+        <div className="measure-toggles" onPointerDown={(event) => event.stopPropagation()}>
+          <button type="button" aria-pressed={elevationsOn} onClick={() => onToggleElevations?.()}>Elevations</button>
+          <button type="button" aria-pressed={distancesOn} onClick={() => onToggleDistances?.()}>Distances</button>
+        </div>
+      )}
+
+      {view && (elevationsOn || distancesOn) && (
+        <svg className="measure-layer" aria-hidden="true" shapeRendering="geometricPrecision">
+          {distanceLayer?.arrows.map((arrow) => (
+            <g key={arrow.id}>
+              {arrow.ticks?.map((tick, index) => (
+                <line key={index} x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} stroke="#ffffff" strokeWidth="1.15" strokeDasharray="3 3" />
+              ))}
+              <DoubleArrow x1={arrow.x1} y1={arrow.y1} x2={arrow.x2} y2={arrow.y2} />
+            </g>
+          ))}
+          {elevBoxes.map((box) => {
+            const end = leaderEnd(box);
+            return (
+            <g key={box.id}>
+              <line x1={end.x} y1={end.y} x2={box.px} y2={box.py} stroke="#ffffff" strokeWidth="1" />
+              <circle cx={box.px} cy={box.py} r="2.4" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
+              <rect x={box.x - box.w / 2} y={box.y - box.h / 2} width={box.w} height={box.h} rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
+              {box.lines.map((line, index) => (
+                <text
+                  key={line}
+                  x={box.x}
+                  y={box.y + (index - (box.lines.length - 1) / 2) * (box.font + 2) + box.font * 0.35}
+                  textAnchor="middle"
+                  fill="#0b0d10"
+                  fontFamily="Avenir Next, Segoe UI, sans-serif"
+                  fontSize={box.font}
+                  fontWeight={index === box.lines.length - 1 ? 700 : 600}
+                  textRendering="geometricPrecision"
+                >
+                  {line}
+                </text>
+              ))}
+            </g>
+            );
+          })}
+          {distanceLayer?.labels.map((box) => (
+            <g key={box.id}>
+              <rect x={box.x - box.w / 2} y={box.y - box.h / 2} width={box.w} height={box.h} rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
+              <text
+                x={box.x}
+                y={box.y + box.font * 0.35}
+                textAnchor="middle"
+                fill="#0b0d10"
+                fontFamily="Avenir Next, Segoe UI, sans-serif"
+                fontSize={box.font}
+                fontWeight="700"
+                textRendering="geometricPrecision"
+              >
+                {box.lines[0]}
+              </text>
+            </g>
+          ))}
+          {distancesOn && (
+            <g>
+              <rect x="8" y="8" width={view.vw < 520 ? 108 : 124} height="22" rx="3" fill="#ffffff" stroke="#1a222d" strokeWidth="1" />
+              <text x="14" y="23" fill="#0b0d10" fontFamily="Avenir Next, Segoe UI, sans-serif" fontSize={view.vw < 520 ? 10 : 11} fontWeight="700" textRendering="geometricPrecision">~ = approximate</text>
+            </g>
+          )}
+        </svg>
       )}
 
       {view && (
@@ -938,19 +999,6 @@ export default function MapView({
             <span>{callout.name}</span>
             {callout.elev && <span className="callout-elev">{callout.elev}</span>}
           </div>
-        ))}
-
-      {view &&
-        elevMarks.map((mark) => (
-          <div key={mark.key} className={`elev-mark${mark.kind === "peak" ? " is-peak" : ""}`} style={{ left: mark.x, top: mark.y }}>
-            {mark.kind === "peak" && <span className="elev-name">{mark.name}</span>}
-            <span className="elev-ft">{mark.text}</span>
-          </div>
-        ))}
-
-      {view &&
-        elevMarks.filter((mark) => mark.kind === "peak").map((mark) => (
-          <div key={`${mark.key}-peak`} className="peak-mark" style={{ left: mark.peakX, top: mark.peakY }} aria-hidden="true" />
         ))}
 
       {view &&

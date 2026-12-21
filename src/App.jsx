@@ -48,6 +48,8 @@ export default function App() {
   const [progress, setProgress] = useState(saved);
   const [selectedId, setSelectedId] = useState(null);
   const [moreSites, setMoreSites] = useState(false);
+  const [showElevations, setShowElevations] = useState(false);
+  const [showDistances, setShowDistances] = useState(false);
   const [hiRes, setHiRes] = useState(() => window.innerWidth >= 1000);
   const [quiz, setQuiz] = useState(null);
   const [picker, setPicker] = useState(false);
@@ -243,7 +245,11 @@ export default function App() {
                 pins={model.pins}
                 hiRes={hiRes}
                 tapEnabled={model.tap}
-                elevations={!(view === "quiz" && quiz?.phase === "ask")}
+                elevations={view === "land" && showElevations}
+                distances={view === "land" && showDistances}
+                showMeasures={view === "land"}
+                onToggleElevations={() => setShowElevations((on) => !on)}
+                onToggleDistances={() => setShowDistances((on) => !on)}
                 onTap={answerFind}
                 onPin={(id) => setSelectedId(id)}
                 focus={model.focus}
