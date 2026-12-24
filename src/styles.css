@@ -77,11 +77,15 @@ img { max-width: 100%; }
 .brand {
   display: flex; flex-direction: column; align-items: flex-start; gap: 0;
   padding: 4px 10px; border: 0; min-height: 44px; background: transparent;
+  max-width: 100%; min-width: 0; text-align: left;
 }
 .brand-kicker {
   font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold);
 }
-.brand-title { font-family: var(--serif); font-size: 1.15rem; line-height: 1.1; }
+.brand-title {
+  font-family: var(--serif); font-size: 1.15rem; line-height: 1.1;
+  text-align: left; white-space: normal;
+}
 .units { display: flex; gap: 6px; overflow-x: auto; flex: 1; }
 .units button { flex: none; }
 @media (max-width: 860px) {
@@ -479,12 +483,15 @@ h3 { font-size: 1.05rem; margin: 1.1rem 0 0.35rem; }
 
 @media (max-width: 860px) {
   .topbar { display: grid; grid-template-columns: 1fr auto; }
+  .brand { grid-column: 1 / -1; }
   .brand-kicker { display: none; }
+  .brand-title { font-size: clamp(0.95rem, 4.2vw, 1.15rem); }
   .units { grid-column: 1 / -1; }
   .stage { grid-template-columns: 1fr; grid-template-rows: minmax(58dvh, 64dvh) minmax(0, 1fr); }
   .panel { border-left: 0; border-top: 1px solid var(--line); }
   .panel-scroll { padding: 0.85rem 0.9rem 0.4rem; }
   .title-scrim { padding: 1.2rem; }
+  .title h1 { font-size: clamp(1.85rem, 8.1vw, 2.35rem); }
   .map-bib { display: none; }
   .callout, .map-label, .map-name { font-size: 0.7rem; }
   .region-label { font-size: 0.64rem; letter-spacing: 0.08em; }

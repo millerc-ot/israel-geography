@@ -22,7 +22,7 @@ import { waterGeometry } from "./waters.js";
 
 export const course = {
   id: "ot-geo-part-2",
-  title: "Israel Geography",
+  title: "OT Geography Part 2: The Land of Israel",
   subtitle: "From Dan to Beersheba",
   part: "Part 2 · The land of Israel",
   course: "Old Testament Literature",

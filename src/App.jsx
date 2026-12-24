@@ -486,7 +486,7 @@ function Title({ onBegin, onQuiz }) {
         <p className="kicker rise d1">{course.course} · {course.school}</p>
         <h1 className="rise d1">{course.title}</h1>
         <p className="subtitle rise d2">{course.subtitle}</p>
-        <p className="part rise d3">{course.part}. A short core you will be quizzed on, and optional paths when you want more of the land.</p>
+        <p className="part rise d3">A short core you will be quizzed on, and optional paths when you want more of the land.</p>
         <div className="title-actions rise d3">
           <button type="button" className="primary" onClick={onBegin}>Begin</button>
           <button type="button" onClick={onQuiz}>Quiz the core</button>
